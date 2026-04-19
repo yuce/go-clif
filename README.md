@@ -145,25 +145,6 @@ $ mycommand -w /home/sam/ws -t 10 -V arg1
 $ mycommand -Help
 ```
 
-## Behavior Details
-
-### Flag Parsing
-
-1. Flags starting with `-` or `--` followed by the field name
-   - Example: `-StringArg value` or `--StringArg value`
-   
-2. Single-letter shortcuts when unambiguous
-   - Example: `-w` for `-Workspace`
-   
-3. Slice fields can accept multiple flag instances
-   - Example: `-Target t1 -Target t2 -Target t3`
-
-4. Set to `true` when present, no value required
-   - Example: `-Verbose` sets `Verbose = true`
-
-5. Any argument not matching a flag is returned as-is
-   - These appear in the returned slice
-
 ## License
 
 Apache 2
