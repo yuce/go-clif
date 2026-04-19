@@ -1,0 +1,475 @@
+package clif
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// ErrHelp is returned when the -Help flag is specified.
+var ErrHelp = errors.New("help requested")
+
+// Parse parses command-line arguments into a struct pointer v using generics.
+// It returns the remaining positional arguments (those not consumed as flags)
+// and an error if parsing fails.
+func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
+	if v == nil {
+		return nil, fmt.Errorf("struct pointer cannot be nil")
+	}
+	var op options
+	for _, o := range opts {
+		if err := o(&op); err != nil {
+			return nil, err
+		}
+	}
+	if op.ArgMin > op.ArgMax {
+		op.ArgMax = op.ArgMin
+	}
+	val := reflect.ValueOf(v).Elem()
+	typ := val.Type()
+	// Build field info map for quick lookup
+	fieldInfoMap := make(map[string]*fieldInfo)
+	for i := 0; i < typ.NumField(); i++ {
+		fieldTyp := typ.Field(i)
+		fieldVal := val.Field(i)
+		if !fieldVal.CanSet() {
+			continue // Skip unexported fields
+		}
+		tag := fieldTyp.Tag.Get("clif")
+		info := &fieldInfo{
+			name:      strings.ToLower(fieldTyp.Name),
+			shortName: strings.ToLower(string(fieldTyp.Name[0])),
+			longName:  fieldTyp.Name,
+			fieldIdx:  i,
+			helpText:  tag,
+			isBool:    fieldTyp.Type.Kind() == reflect.Bool,
+		}
+		switch fieldTyp.Type.Kind() {
+		case reflect.Slice:
+			info.isSlice = true
+			elemKind := fieldTyp.Type.Elem().Kind()
+			info.sliceType = getSliceType(elemKind)
+		default:
+			info.scalarType = getScalarType(fieldTyp.Type.Kind())
+		}
+		fieldInfoMap[info.name] = info
+	}
+	// Check for conflicts with Help flag
+	if _, exists := fieldInfoMap["help"]; exists {
+		return nil, fmt.Errorf("field name 'Help' conflicts with built-in -Help flag")
+	}
+	// Determine shortcuts (only when unambiguous)
+	shortcuts := calculateShortcuts(fieldInfoMap)
+	// Process arguments
+	var positional []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		// Handle long flag like --Workspace or --File
+		if strings.HasPrefix(arg, "--") {
+			longFlag := strings.TrimPrefix(arg, "--")
+			if longFlag == "Help" || longFlag == "help" {
+				printHelp(os.Args[0], fieldInfoMap, shortcuts, op)
+				return nil, ErrHelp
+			}
+			if idx := strings.IndexRune(longFlag, '='); idx != -1 {
+				flagName := longFlag[:idx]
+				value := longFlag[idx+1:]
+				info, exists := fieldInfoMap[strings.ToLower(flagName)]
+				if !exists {
+					return nil, fmt.Errorf("unknown flag --%s", flagName)
+				}
+				if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
+					return nil, fmt.Errorf("invalid value for --%s: %v", flagName, err)
+				}
+				continue
+			}
+			flagName := longFlag
+			info, exists := fieldInfoMap[strings.ToLower(flagName)]
+			if !exists {
+				return nil, fmt.Errorf("unknown flag --%s", flagName)
+			}
+			if info.isSlice || info.isBool {
+				if info.isBool {
+					setFieldBool(val.Field(info.fieldIdx))
+				}
+				continue
+			}
+			// Need to get value from next argument
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return nil, fmt.Errorf("flag --%s requires a value", flagName)
+			}
+			nextArg := args[i+1]
+			i++ // Skip the next argument since we're using it as value
+			if err := setFieldFromValue(val.Field(info.fieldIdx), nextArg, info); err != nil {
+				return nil, fmt.Errorf("invalid value for --%s: %v", flagName, err)
+			}
+			continue
+		}
+		// Handle short flags starting with single dash
+		if strings.HasPrefix(arg, "-") && len(arg) > 1 && arg[1] != '-' {
+			shortPart := arg[1:]
+			// Check if there's an inline value (e.g., -Verbose=true or -w/path)
+			var inlineValue string
+			if idx := strings.IndexRune(shortPart, '='); idx != -1 {
+				inlineValue = shortPart[idx+1:]
+				shortPart = shortPart[:idx]
+			}
+			// Check for built-in Help flag first (-Help, -help, or -h)
+			if strings.EqualFold(shortPart, "help") || shortPart == "h" {
+				printHelp(os.Args[0], fieldInfoMap, shortcuts, op)
+				return nil, ErrHelp
+			}
+			// First check if it's a shortcut (single letter + optional value)
+			if len(shortPart) == 1 {
+				shortcutChar := strings.ToLower(shortPart)
+				found := false
+				for _, info := range fieldInfoMap {
+					if info.shortName == shortcutChar {
+						found = true
+						if info.isSlice {
+							value := inlineValue
+							if value == "" {
+								if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+									value = args[i+1]
+									i++
+								} else {
+									return nil, fmt.Errorf("flag -%s requires a value", shortcutChar)
+								}
+							}
+							if err := appendSliceValue(val.Field(info.fieldIdx), value, info); err != nil {
+								return nil, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
+							}
+						} else if info.isBool {
+							// For boolean flags, inline value like -Verbose=false is possible
+							if inlineValue != "" {
+								b, err := strconv.ParseBool(inlineValue)
+								if err != nil {
+									return nil, fmt.Errorf("invalid boolean value for -%s: %v", shortcutChar, err)
+								}
+								val.Field(info.fieldIdx).SetBool(b)
+							} else {
+								setFieldBool(val.Field(info.fieldIdx))
+							}
+						} else {
+							value := inlineValue
+							if value == "" {
+								if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+									value = args[i+1]
+									i++
+								} else {
+									return nil, fmt.Errorf("flag -%s requires a value", shortcutChar)
+								}
+							}
+							if err := setScalarValue(val.Field(info.fieldIdx), value, info); err != nil {
+								return nil, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
+							}
+						}
+						break
+					}
+				}
+				if !found {
+					return nil, fmt.Errorf("unknown flag %s", arg)
+				}
+				continue
+			}
+			// Check if it's a full field name like -File or -Verbose
+			info, exists := fieldInfoMap[strings.ToLower(shortPart)]
+			if exists {
+				if info.isSlice {
+					// Slice fields need a value from next argument
+					value := inlineValue
+					if value == "" {
+						if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+							return nil, fmt.Errorf("flag -%s requires a value", shortPart)
+						}
+						nextArg := args[i+1]
+						i++ // Skip the next argument since we're using it as value
+						value = nextArg
+					}
+					if err := appendSliceValue(val.Field(info.fieldIdx), value, info); err != nil {
+						return nil, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
+					}
+					continue
+				}
+				if info.isBool {
+					// Boolean flag with optional inline value
+					if inlineValue != "" {
+						b, err := strconv.ParseBool(inlineValue)
+						if err != nil {
+							return nil, fmt.Errorf("invalid boolean value for -%s: %v", shortPart, err)
+						}
+						val.Field(info.fieldIdx).SetBool(b)
+					} else {
+						setFieldBool(val.Field(info.fieldIdx))
+					}
+					continue
+				}
+				// Scalar non-bool - needs a value from next argument
+				value := inlineValue
+				if value == "" {
+					if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+						return nil, fmt.Errorf("flag -%s requires a value", shortPart)
+					}
+					nextArg := args[i+1]
+					i++ // Skip the next argument since we're using it as value
+					value = nextArg
+				}
+				if err := setScalarValue(val.Field(info.fieldIdx), value, info); err != nil {
+					return nil, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
+				}
+				continue
+			}
+			return nil, fmt.Errorf("unknown flag %s", arg)
+		}
+		positional = append(positional, arg)
+	}
+	if op.ArgMin == 0 && op.ArgMax == 0 && len(positional) > 0 {
+		return nil, fmt.Errorf("expected no arguments, see -Help")
+	}
+	if len(positional) < op.ArgMin {
+		return nil, fmt.Errorf("at least %d arguments are required, got %d", op.ArgMin, len(positional))
+	}
+	if len(positional) > op.ArgMax {
+		return nil, fmt.Errorf("at most %d arguments are accepted, got %d", op.ArgMax, len(positional))
+	}
+	return positional, nil
+}
+
+type scalarType int
+
+const (
+	scalarString scalarType = iota
+	scalarInt
+	scalarFloat
+	scalarBool
+)
+
+type sliceType int
+
+const (
+	sliceString sliceType = iota
+	sliceInt
+	sliceUint
+	sliceFloat
+	sliceBool
+)
+
+type fieldInfo struct {
+	name       string
+	shortName  string
+	longName   string
+	fieldIdx   int
+	helpText   string
+	isBool     bool
+	isSlice    bool
+	scalarType scalarType
+	sliceType  sliceType
+}
+
+func calculateShortcuts(fieldInfoMap map[string]*fieldInfo) map[string]string {
+	firstLetters := make(map[rune][]string)
+	for _, info := range fieldInfoMap {
+		r := rune(info.name[0])
+		firstLetters[r] = append(firstLetters[r], info.name)
+	}
+	shortcuts := make(map[string]string)
+	for r, names := range firstLetters {
+		if len(names) == 1 {
+			shortcuts[names[0]] = strings.ToLower(string(r))
+		}
+	}
+	return shortcuts
+}
+
+func getScalarType(kind reflect.Kind) scalarType {
+	switch kind {
+	case reflect.String:
+		return scalarString
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return scalarInt
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return 3 // scalarUintConst
+	case reflect.Float32, reflect.Float64:
+		return scalarFloat
+	case reflect.Bool:
+		return scalarBool
+	default:
+		return scalarString
+	}
+}
+
+func getSliceType(kind reflect.Kind) sliceType {
+	switch kind {
+	case reflect.String:
+		return sliceString
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return sliceInt
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return 2 // sliceUint
+	case reflect.Float32, reflect.Float64:
+		return sliceFloat
+	case reflect.Bool:
+		return sliceBool
+	default:
+		return sliceString
+	}
+}
+
+// setFieldFromValue sets a field from a value string, handling both scalar and slice types
+func setFieldFromValue(fieldVal reflect.Value, value string, info *fieldInfo) error {
+	if info.isSlice {
+		return appendSliceValue(fieldVal, value, info)
+	}
+	return setScalarValue(fieldVal, value, info)
+}
+
+func setScalarValue(fieldVal reflect.Value, value string, info *fieldInfo) error {
+	switch info.scalarType {
+	case scalarString:
+		fieldVal.SetString(value)
+	case scalarInt:
+		i, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid integer: %v", err)
+		}
+		fieldVal.SetInt(i)
+	case scalarFloat:
+		f, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return fmt.Errorf("invalid float: %v", err)
+		}
+		fieldVal.SetFloat(f)
+	case scalarBool:
+		b, err := strconv.ParseBool(value)
+		if err != nil {
+			return fmt.Errorf("invalid boolean value: %v", err)
+		}
+		fieldVal.SetBool(b)
+	default:
+		return fmt.Errorf("unsupported type")
+	}
+	return nil
+}
+
+func appendSliceValue(fieldVal reflect.Value, value string, info *fieldInfo) error {
+	elemType := fieldVal.Type().Elem()
+	newElem := reflect.Zero(elemType)
+	switch info.sliceType {
+	case sliceString:
+		newElem = reflect.ValueOf(value).Convert(elemType)
+	case sliceInt:
+		i, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid integer: %v", err)
+		}
+		newElem = reflect.ValueOf(int(i)).Convert(elemType)
+	case sliceUint:
+		u, err := strconv.ParseUint(value, 10, 64)
+		if err != nil {
+			return fmt.Errorf("unsigned integer: %v", err)
+		}
+		newElem = reflect.ValueOf(uint(u)).Convert(elemType)
+	case sliceFloat:
+		f, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return fmt.Errorf("invalid float: %v", err)
+		}
+		newElem = reflect.ValueOf(f).Convert(elemType)
+	case sliceBool:
+		b, err := strconv.ParseBool(value)
+		if err != nil {
+			return fmt.Errorf("invalid boolean value: %v", err)
+		}
+		newElem = reflect.ValueOf(b).Convert(elemType)
+	default:
+		return fmt.Errorf("unsupported slice type")
+	}
+	fieldVal.Set(reflect.Append(fieldVal, newElem))
+	return nil
+}
+
+func setFieldBool(fieldVal reflect.Value) {
+	fieldVal.SetBool(true)
+}
+
+func printHelp(commandName string, fieldInfoMap map[string]*fieldInfo, shortcuts map[string]string, opts options) {
+	argName := opts.ArgName
+	if argName == "" {
+		argName = "arg"
+	}
+	if opts.ArgMin == 0 {
+		if opts.ArgMax == 0 {
+			argName = ""
+		} else if opts.ArgMax == 1 {
+			argName = fmt.Sprintf("[%s]", argName)
+		} else {
+			argName = fmt.Sprintf("[%s...]", argName)
+		}
+	} else if opts.ArgMax > 1 {
+		argName = fmt.Sprintf("[%s...]", argName)
+	}
+	if opts.Prog != "" {
+		commandName = opts.Prog
+	}
+	fmt.Printf("%s [options] %s\n\n", commandName, argName)
+	fmt.Println("Options:")
+	// Collect all field names and sort them by long flag name (TitleCase)
+	type nameEntry struct {
+		longName string
+		info     *fieldInfo
+	}
+	entries := make([]nameEntry, 0, len(fieldInfoMap))
+	for _, info := range fieldInfoMap {
+		entries = append(entries, nameEntry{longName: info.longName, info: info})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].longName < entries[j].longName
+	})
+	// Print Help first (built-in), then other fields in alphabetical order by long name
+	fmt.Printf("\t--Help/-h\n\t\tPrints the help, and exits.\n")
+	for _, entry := range entries {
+		info := entry.info
+		// Build flag display with both short and long flags
+		var longFlag string
+		if shortcut, ok := shortcuts[info.name]; ok {
+			// Only show shortcut if it exists (unambiguous)
+			longFlag = fmt.Sprintf("\t--%s/-%s", info.longName, shortcut)
+		} else {
+			// No valid shortcut due to ambiguity - only show long flag
+			longFlag = fmt.Sprintf("\t--%s", info.longName)
+		}
+		typeStr := getTypeString(info.scalarType, info.sliceType)
+		if info.isSlice {
+			fmt.Printf("%s (%s) (can be repeated)\n", longFlag, typeStr)
+		} else if info.isBool {
+			fmt.Printf("%s\n", longFlag)
+		} else {
+			fmt.Printf("%s (%s)\n", longFlag, typeStr)
+		}
+		if info.helpText != "" {
+			fmt.Printf("\t\t%s\n", info.helpText)
+		}
+	}
+	if opts.Help != "" {
+		fmt.Printf("\n%s\n", opts.Help)
+	}
+}
+
+func getTypeString(scalar scalarType, slice sliceType) string {
+	switch scalar {
+	case scalarString:
+		return "string"
+	case scalarInt:
+		return "int"
+	case scalarFloat:
+		return "float"
+	case scalarBool:
+		return "bool"
+	default:
+		return "unknown"
+	}
+}
