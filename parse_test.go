@@ -176,25 +176,33 @@ func TestParseAmbiguousShortcuts(t *testing.T) {
 		Workspace string // starts with w
 		Write     string // also starts with w - should NOT get shortcut
 	}
-
 	var flags Flags
 	// Neither field should get a shortcut because both start with 'w'
 	remaining, err := clif.Parse(&flags, []string{"--Workspace", "/ws", "--Write", "output.txt"})
-
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
-
 	if flags.Workspace != "/ws" {
 		t.Errorf("Expected Workspace=/ws, got %s", flags.Workspace)
 	}
-
 	if flags.Write != "output.txt" {
 		t.Errorf("Expected Write=output.txt, got %s", flags.Write)
 	}
-
 	if len(remaining) != 0 {
 		t.Errorf("Expected no remaining args, got %v", remaining)
+	}
+}
+
+func TestParseAmbiguousShortcuts_Error(t *testing.T) {
+	type Flags struct {
+		Workspace string // starts with w
+		Write     string // also starts with w - should NOT get shortcut
+	}
+	var flags Flags
+	// Neither field should get a shortcut because both start with 'w'
+	_, err := clif.Parse(&flags, []string{"-w", "shortcut"})
+	if err == nil {
+		t.Fatal("Expected error")
 	}
 }
 
@@ -203,17 +211,13 @@ func TestParseHelpFlag(t *testing.T) {
 		Workspace string `clif:"Specify the workspace directory."`
 		Verbose   bool
 	}
-
 	var flags Flags
-
 	// Capture stdout by redirecting; we'll check that help is printed
 	// and ErrHelp is returned
 	_, err := clif.Parse(&flags, []string{"-Help"})
-
 	if err == nil {
 		t.Fatal("Expected ErrHelp when -Help flag is given")
 	}
-
 	if err != clif.ErrHelp {
 		t.Errorf("Expected ErrHelp, got %v", err)
 	}
@@ -387,7 +391,7 @@ func TestParseUnknownShortFlag(t *testing.T) {
 	_, err := clif.Parse(&flags, []string{"-x"})
 
 	if err == nil {
-		t.Error("Expected error for unknown short flag")
+		t.Fatal("Expected error for unknown short flag")
 	}
 
 	if !strings.Contains(err.Error(), "unknown flag") {

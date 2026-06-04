@@ -63,7 +63,7 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 		return nil, fmt.Errorf("field name 'Help' conflicts with built-in -Help flag")
 	}
 	// Determine shortcuts (only when unambiguous)
-	shortcuts := calculateShortcuts(fieldInfoMap)
+	shortcuts, flagToShortcuts := calculateShortcuts(fieldInfoMap)
 	// Process arguments
 	var positional []string
 	for i := 0; i < len(args); i++ {
@@ -72,7 +72,7 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 		if strings.HasPrefix(arg, "--") {
 			longFlag := strings.TrimPrefix(arg, "--")
 			if longFlag == "Help" || longFlag == "help" {
-				printHelp(os.Args[0], fieldInfoMap, shortcuts, op)
+				printHelp(os.Args[0], fieldInfoMap, flagToShortcuts, op)
 				return nil, ErrHelp
 			}
 			if idx := strings.IndexRune(longFlag, '='); idx != -1 {
@@ -120,13 +120,18 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			}
 			// Check for built-in Help flag first (-Help, -help, or -h)
 			if strings.EqualFold(shortPart, "help") || shortPart == "h" {
-				printHelp(os.Args[0], fieldInfoMap, shortcuts, op)
+				printHelp(os.Args[0], fieldInfoMap, flagToShortcuts, op)
 				return nil, ErrHelp
 			}
 			// First check if it's a shortcut (single letter + optional value)
 			if len(shortPart) == 1 {
-				shortcutChar := strings.ToLower(shortPart)
 				found := false
+				shortcutChar := strings.ToLower(shortPart)
+				_, ok := shortcuts[rune(shortcutChar[0])]
+				if !ok {
+					// ambiguous flag
+					return nil, fmt.Errorf("unknown flag %s", arg)
+				}
 				for _, info := range fieldInfoMap {
 					if info.shortName == shortcutChar {
 						found = true
@@ -270,19 +275,21 @@ type fieldInfo struct {
 	sliceType  sliceType
 }
 
-func calculateShortcuts(fieldInfoMap map[string]*fieldInfo) map[string]string {
-	firstLetters := make(map[rune][]string)
+func calculateShortcuts(fieldInfoMap map[string]*fieldInfo) (shortcuts map[rune]struct{}, flagToShortcut map[string]string) {
+	firstLetters := map[rune][]string{}
 	for _, info := range fieldInfoMap {
 		r := rune(info.name[0])
 		firstLetters[r] = append(firstLetters[r], info.name)
 	}
-	shortcuts := make(map[string]string)
+	shortcuts = map[rune]struct{}{}
+	flagToShortcut = map[string]string{}
 	for r, names := range firstLetters {
 		if len(names) == 1 {
-			shortcuts[names[0]] = strings.ToLower(string(r))
+			flagToShortcut[names[0]] = strings.ToLower(string(r))
+			shortcuts[r] = struct{}{}
 		}
 	}
-	return shortcuts
+	return shortcuts, flagToShortcut
 }
 
 func getScalarType(kind reflect.Kind) scalarType {
