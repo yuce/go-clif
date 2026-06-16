@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/yuce/go-utils/types"
 )
 
 // ErrHelp is returned when the -Help flag is specified.
@@ -31,6 +33,7 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	}
 	val := reflect.ValueOf(v).Elem()
 	typ := val.Type()
+	requiredFlags := types.NewSet[string]()
 	// Build field info map for quick lookup
 	fieldInfoMap := make(map[string]*fieldInfo)
 	for i := 0; i < typ.NumField(); i++ {
@@ -40,13 +43,17 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			continue // Skip unexported fields
 		}
 		tag := fieldTyp.Tag.Get("clif")
+		isb := fieldTyp.Type.Kind() == reflect.Bool
 		info := &fieldInfo{
 			name:      strings.ToLower(fieldTyp.Name),
 			shortName: strings.ToLower(string(fieldTyp.Name[0])),
 			longName:  fieldTyp.Name,
 			fieldIdx:  i,
 			helpText:  tag,
-			isBool:    fieldTyp.Type.Kind() == reflect.Bool,
+			isBool:    isb,
+		}
+		if !isb && strings.Contains(tag, "required") {
+			requiredFlags.Add(info.longName)
 		}
 		switch fieldTyp.Type.Kind() {
 		case reflect.Slice:
@@ -90,8 +97,9 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			flagName := longFlag
 			info, exists := fieldInfoMap[strings.ToLower(flagName)]
 			if !exists {
-				return nil, fmt.Errorf("unknown flag --%s", flagName)
+				return nil, fmt.Errorf("unknown flag -%s", flagName)
 			}
+			requiredFlags.Remove(flagName)
 			if info.isSlice || info.isBool {
 				if info.isBool {
 					setFieldBool(val.Field(info.fieldIdx))
@@ -100,12 +108,12 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			}
 			// Need to get value from next argument
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return nil, fmt.Errorf("flag --%s requires a value", flagName)
+				return nil, fmt.Errorf("flag -%s requires a value", flagName)
 			}
 			nextArg := args[i+1]
 			i++ // Skip the next argument since we're using it as value
 			if err := setFieldFromValue(val.Field(info.fieldIdx), nextArg, info); err != nil {
-				return nil, fmt.Errorf("invalid value for --%s: %v", flagName, err)
+				return nil, fmt.Errorf("invalid value for -%s: %v", flagName, err)
 			}
 			continue
 		}
@@ -135,6 +143,7 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 				for _, info := range fieldInfoMap {
 					if info.shortName == shortcutChar {
 						found = true
+						requiredFlags.Remove(info.longName)
 						if info.isSlice {
 							value := inlineValue
 							if value == "" {
@@ -184,6 +193,7 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			// Check if it's a full field name like -File or -Verbose
 			info, exists := fieldInfoMap[strings.ToLower(shortPart)]
 			if exists {
+				requiredFlags.Remove(info.longName)
 				if info.isSlice {
 					// Slice fields need a value from next argument
 					value := inlineValue
@@ -240,6 +250,20 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	}
 	if len(positional) > op.ArgMax {
 		return nil, fmt.Errorf("at most %d arguments are accepted, got %d", op.ArgMax, len(positional))
+	}
+	if len(requiredFlags) > 0 {
+		var sb strings.Builder
+		sb.WriteString("required flag")
+		if len(requiredFlags) > 1 {
+			sb.WriteString("s")
+		}
+		sb.WriteString(" not set: ")
+		fs := requiredFlags.Slice()
+		sb.WriteString("-" + fs[0])
+		for _, f := range fs[1:] {
+			sb.WriteString(", -" + f)
+		}
+		return nil, errors.New(sb.String())
 	}
 	return positional, nil
 }

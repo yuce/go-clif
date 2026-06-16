@@ -3,8 +3,11 @@ package clif_test
 import (
 	"bytes"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/yuce/go-utils/assert"
 
 	"codeberg.org/yuce/go-clif"
 )
@@ -413,5 +416,82 @@ func TestParseUnknownShortFlagFullName(t *testing.T) {
 
 	if !strings.Contains(err.Error(), "unknown flag") {
 		t.Errorf("Expected 'unknown flag' in error message, got: %v", err)
+	}
+}
+
+func TestSingleRequiredFlagNotSpecified(t *testing.T) {
+	var flags struct {
+		Required1 string `clif:"This is a required flag"`
+		Optional  string
+	}
+	_, err := clif.Parse(&flags, []string{})
+	if err == nil {
+		t.Fatal("Expected an error")
+	}
+	targetErr := "required flag not set: -Required1"
+	assert.StringEqual(targetErr, err.Error())
+}
+
+func TestMultipleRequiredFlagsNotSpecified(t *testing.T) {
+	var flags struct {
+		Required1 string `clif:"This is a required flag"`
+		Required2 string `clif:"This is another required flag"`
+		Optional  string
+	}
+	_, err := clif.Parse(&flags, []string{})
+	if err == nil {
+		t.Fatal("Expected an error")
+	}
+	targetErr := "required flags not set: -Required1, -Required2"
+	assert.StringEqual(targetErr, err.Error())
+}
+
+func TestSingleRequiredFlagSpecified(t *testing.T) {
+	type Flags struct {
+		Required1 string `clif:"This is a required flag"`
+		Optional  string
+	}
+	var flags Flags
+	// long flag
+	_, err := clif.Parse(&flags, []string{"-Required1", "foo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := Flags{
+		Required1: "foo",
+	}
+	if !reflect.DeepEqual(target, flags) {
+		t.Fatalf("%#v\n!=\n%#v", target, flags)
+	}
+	// short flag
+	_, err = clif.Parse(&flags, []string{"-r", "foo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target = Flags{
+		Required1: "foo",
+	}
+	if !reflect.DeepEqual(target, flags) {
+		t.Fatalf("%#v\n!=\n%#v", target, flags)
+	}
+}
+
+func TestMultipleRequiredFlagSpecified(t *testing.T) {
+	type Flags struct {
+		Required1        string `clif:"This is a required flag"`
+		AnotherRequired2 string `clif:"Yet another required flag"`
+		Optional         string
+	}
+	var flags Flags
+	_, err := clif.Parse(&flags, []string{"-Required1", "foo", "-a", "bar"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := Flags{
+		Required1:        "foo",
+		AnotherRequired2: "bar",
+	}
+	if !reflect.DeepEqual(target, flags) {
+		t.Fatalf("%#v\n!=\n%#v", target, flags)
 	}
 }
