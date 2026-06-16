@@ -3,6 +3,7 @@ package clif
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"slices"
@@ -13,8 +14,16 @@ import (
 	"github.com/yuce/go-utils/types"
 )
 
-// ErrHelp is returned when the -Help flag is specified.
-var ErrHelp = errors.New("help requested")
+var (
+	// ErrHelp is returned when the -Help flag
+	ErrHelp = errors.New("help requested")
+	// ErrVersion is returned when the -Version flag
+	ErrVersion = errors.New("version requested")
+)
+
+func IsEarlyExit(err error) bool {
+	return errors.Is(err, ErrHelp) || errors.Is(err, ErrVersion)
+}
 
 // Parse parses command-line arguments into a struct pointer v using generics.
 // It returns the remaining positional arguments (those not consumed as flags)
@@ -36,9 +45,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			return nil, err
 		}
 	}
-	if op.ArgMin > op.ArgMax {
-		op.ArgMax = op.ArgMin
-	}
+	op.ApplyDefaults()
 	val := reflect.ValueOf(v).Elem()
 	typ := val.Type()
 	requiredFlags := types.NewSet[string]()
@@ -77,6 +84,12 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	if _, exists := fieldInfoMap["help"]; exists {
 		return nil, fmt.Errorf("field name 'Help' conflicts with built-in -Help flag")
 	}
+	if op.Version != "" {
+		// Check for conflicts with Version flag
+		if _, exists := fieldInfoMap["version"]; exists {
+			return nil, fmt.Errorf("field name 'Version' conflicts with built-in -Version flag")
+		}
+	}
 	// Determine shortcuts (only when unambiguous)
 	shortcuts, flagToShortcuts := calculateShortcuts(fieldInfoMap)
 	// Process arguments
@@ -87,8 +100,14 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 		if strings.HasPrefix(arg, "--") {
 			longFlag := strings.TrimPrefix(arg, "--")
 			if longFlag == "Help" || longFlag == "help" {
-				printHelp(os.Args[0], fieldInfoMap, flagToShortcuts, op)
+				printHelp(op.Writer, os.Args[0], fieldInfoMap, flagToShortcuts, op)
 				return nil, ErrHelp
+			}
+			if op.Version != "" {
+				if longFlag == "Version" || longFlag == "version" {
+					fmt.Fprintln(op.Writer, op.Version)
+					return nil, ErrVersion
+				}
 			}
 			if idx := strings.IndexRune(longFlag, '='); idx != -1 {
 				flagName := longFlag[:idx]
@@ -136,8 +155,15 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			}
 			// Check for built-in Help flag first (-Help, -help, or -h)
 			if strings.EqualFold(shortPart, "help") || shortPart == "h" {
-				printHelp(os.Args[0], fieldInfoMap, flagToShortcuts, op)
+				printHelp(op.Writer, os.Args[0], fieldInfoMap, flagToShortcuts, op)
 				return nil, ErrHelp
+			}
+			if op.Version != "" {
+				// Check for built-in Version flag first (-Version, -version, or -h)
+				if strings.EqualFold(shortPart, "version") || shortPart == "v" {
+					fmt.Fprintln(op.Writer, op.Version)
+					return nil, ErrVersion
+				}
 			}
 			// First check if it's a shortcut (single letter + optional value)
 			if len(shortPart) == 1 {
@@ -436,7 +462,7 @@ func setFieldBool(fieldVal reflect.Value) {
 	fieldVal.SetBool(true)
 }
 
-func printHelp(commandName string, fieldInfoMap map[string]*fieldInfo, shortcuts map[string]string, opts options) {
+func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldInfo, shortcuts map[string]string, opts options) {
 	argName := opts.ArgName
 	if argName == "" {
 		argName = "arg"
@@ -455,8 +481,8 @@ func printHelp(commandName string, fieldInfoMap map[string]*fieldInfo, shortcuts
 	if opts.Prog != "" {
 		commandName = opts.Prog
 	}
-	fmt.Printf("%s [options] %s\n\n", commandName, argName)
-	fmt.Println("Options:")
+	fmt.Fprintf(w, "%s [options] %s\n\n", commandName, argName)
+	fmt.Fprintln(w, "Options:")
 	// Collect all field names and sort them by long flag name (TitleCase)
 	type nameEntry struct {
 		longName string
@@ -470,7 +496,7 @@ func printHelp(commandName string, fieldInfoMap map[string]*fieldInfo, shortcuts
 		return entries[i].longName < entries[j].longName
 	})
 	// Print Help first (built-in), then other fields in alphabetical order by long name
-	fmt.Printf("\t--Help/-h\n\t\tPrints the help, and exits.\n")
+	fmt.Fprintf(w, "\t--Help/-h\n\t\tPrints the help, and exits.\n")
 	for _, entry := range entries {
 		info := entry.info
 		// Build flag display with both short and long flags
@@ -484,18 +510,18 @@ func printHelp(commandName string, fieldInfoMap map[string]*fieldInfo, shortcuts
 		}
 		typeStr := getTypeString(info.scalarType, info.sliceType)
 		if info.isSlice {
-			fmt.Printf("%s (%s) (can be repeated)\n", longFlag, typeStr)
+			fmt.Fprintf(w, "%s (%s) (can be repeated)\n", longFlag, typeStr)
 		} else if info.isBool {
-			fmt.Printf("%s\n", longFlag)
+			fmt.Fprintf(w, "%s\n", longFlag)
 		} else {
-			fmt.Printf("%s (%s)\n", longFlag, typeStr)
+			fmt.Fprintf(w, "%s (%s)\n", longFlag, typeStr)
 		}
 		if info.helpText != "" {
-			fmt.Printf("\t\t%s\n", info.helpText)
+			fmt.Fprintf(w, "\t\t%s\n", info.helpText)
 		}
 	}
 	if opts.Help != "" {
-		fmt.Printf("\n%s\n", opts.Help)
+		fmt.Fprintf(w, "\n%s\n", opts.Help)
 	}
 }
 

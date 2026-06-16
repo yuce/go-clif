@@ -1,6 +1,10 @@
 package clif
 
-import "errors"
+import (
+	"errors"
+	"io"
+	"os"
+)
 
 type Option func(opt *options) error
 
@@ -10,6 +14,17 @@ type options struct {
 	ArgName string
 	Prog    string
 	Help    string
+	Version string
+	Writer  io.Writer
+}
+
+func (o *options) ApplyDefaults() {
+	if o.ArgMin > o.ArgMax {
+		o.ArgMax = o.ArgMin
+	}
+	if o.Writer == nil {
+		o.Writer = os.Stdout
+	}
 }
 
 func WithArgMin(value int) Option {
@@ -49,6 +64,20 @@ func WithProg(name string) Option {
 func WithHelp(help string) Option {
 	return func(opt *options) error {
 		opt.Help = help
+		return nil
+	}
+}
+
+func WithVersion(version string) Option {
+	return func(opt *options) error {
+		opt.Version = version
+		return nil
+	}
+}
+
+func WithWriter(writer io.Writer) Option {
+	return func(opt *options) error {
+		opt.Writer = writer
 		return nil
 	}
 }

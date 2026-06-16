@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 
 	"codeberg.org/yuce/go-clif"
@@ -23,9 +22,6 @@ func main1() error {
 		clif.WithArgName("file"),
 		clif.WithHelp("Some extra help lines.\nCan be useful."))
 	if err != nil {
-		if errors.Is(err, clif.ErrHelp) {
-			return nil
-		}
 		return err
 	}
 	fmt.Println("args", args)
@@ -34,6 +30,8 @@ func main1() error {
 
 func main() {
 	if err := main1(); err != nil {
-		panic(err)
+		if !clif.IsEarlyExit(err) {
+			panic(err)
+		}
 	}
 }

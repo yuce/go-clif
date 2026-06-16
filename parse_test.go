@@ -2,6 +2,7 @@ package clif_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"reflect"
 	"strings"
@@ -493,5 +494,22 @@ func TestMultipleRequiredFlagSpecified(t *testing.T) {
 	}
 	if !reflect.DeepEqual(target, flags) {
 		t.Fatalf("%#v\n!=\n%#v", target, flags)
+	}
+}
+
+func TestWithVersion(t *testing.T) {
+	var flags struct{}
+	for _, flag := range []string{"-Version", "-v"} {
+		flag := flag
+		t.Run(flag, func(t *testing.T) {
+			buf := &bytes.Buffer{}
+			_, err := clif.ParseArgs(&flags, []string{flag},
+				clif.WithWriter(buf),
+				clif.WithVersion("0.1.0"))
+			if !errors.Is(err, clif.ErrVersion) {
+				t.Fatalf("expected ErrVersion, got: %v", err)
+			}
+			assert.StringEqual("0.1.0\n", buf.String())
+		})
 	}
 }

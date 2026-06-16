@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 
@@ -16,9 +15,6 @@ type Flags struct {
 func main1() error {
 	var flags Flags
 	if _, err := clif.Parse(&flags); err != nil {
-		if errors.Is(err, clif.ErrHelp) {
-			return nil
-		}
 		return err
 	}
 	fmt.Printf("Flags: %#v\n", flags)
@@ -27,7 +23,9 @@ func main1() error {
 
 func main() {
 	if err := main1(); err != nil {
-		_, _ = fmt.Printf("ERR: %v\n", err)
-		os.Exit(1)
+		if !clif.IsEarlyExit(err) {
+			_, _ = fmt.Printf("ERR: %v\n", err)
+			os.Exit(1)
+		}
 	}
 }
