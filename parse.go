@@ -19,7 +19,14 @@ var ErrHelp = errors.New("help requested")
 // Parse parses command-line arguments into a struct pointer v using generics.
 // It returns the remaining positional arguments (those not consumed as flags)
 // and an error if parsing fails.
-func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
+func Parse[T any](v *T, opts ...Option) ([]string, error) {
+	return ParseArgs(v, os.Args[1:], opts...)
+}
+
+// ParseArgs parses the given arguments into a struct pointer v using generics.
+// It returns the remaining positional arguments (those not consumed as flags)
+// and an error if parsing fails.
+func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	if v == nil {
 		return nil, fmt.Errorf("struct pointer cannot be nil")
 	}

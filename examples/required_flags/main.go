@@ -15,7 +15,7 @@ type Flags struct {
 
 func main1() error {
 	var flags Flags
-	if _, err := clif.Parse(&flags, os.Args[1:]); err != nil {
+	if _, err := clif.Parse(&flags); err != nil {
 		if errors.Is(err, clif.ErrHelp) {
 			return nil
 		}

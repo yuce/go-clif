@@ -18,7 +18,7 @@ func TestParseBasic(t *testing.T) {
 	}
 
 	var flags Flags
-	remaining, err := clif.Parse(&flags, []string{"-File", "file1.txt", "-File", "file2.md"})
+	remaining, err := clif.ParseArgs(&flags, []string{"-File", "file1.txt", "-File", "file2.md"})
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -45,7 +45,7 @@ func TestParseWithPositionalArgs(t *testing.T) {
 
 	var flags Flags
 	args := []string{"--Workspace", "/home/sam/ws", "-Verbose", "arg1", "arg2"}
-	remaining, err := clif.Parse(&flags, args, clif.WithArgMin(2))
+	remaining, err := clif.ParseArgs(&flags, args, clif.WithArgMin(2))
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -70,7 +70,7 @@ func TestParseShortcuts(t *testing.T) {
 	}
 
 	var flags Flags
-	remaining, err := clif.Parse(&flags, []string{"-w", "/home/sam/ws"})
+	remaining, err := clif.ParseArgs(&flags, []string{"-w", "/home/sam/ws"})
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -99,7 +99,7 @@ func TestParseConflictingHelpField(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.Parse(&flags, nil)
+	_, err := clif.ParseArgs(&flags, nil)
 
 	if err == nil {
 		t.Error("Expected error when using 'Help' field name")
@@ -112,7 +112,7 @@ func TestParseIntSlice(t *testing.T) {
 	}
 
 	var flags Flags
-	remaining, err := clif.Parse(&flags, []string{"-Timeouts", "10", "-Timeouts", "20", "-Timeouts", "30"})
+	remaining, err := clif.ParseArgs(&flags, []string{"-Timeouts", "10", "-Timeouts", "20", "-Timeouts", "30"})
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -137,7 +137,7 @@ func TestParseFloatFlag(t *testing.T) {
 	}
 
 	var flags Flags
-	remaining, err := clif.Parse(&flags, []string{"--Ratio", "0.75"})
+	remaining, err := clif.ParseArgs(&flags, []string{"--Ratio", "0.75"})
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -159,7 +159,7 @@ func TestParseBoolFlagWithInlineValue(t *testing.T) {
 
 	var flags Flags
 	// Boolean flags can have inline values like -Verbose=true or just -Verbose
-	remaining, err := clif.Parse(&flags, []string{"-Verbose=true"})
+	remaining, err := clif.ParseArgs(&flags, []string{"-Verbose=true"})
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -181,7 +181,7 @@ func TestParseAmbiguousShortcuts(t *testing.T) {
 	}
 	var flags Flags
 	// Neither field should get a shortcut because both start with 'w'
-	remaining, err := clif.Parse(&flags, []string{"--Workspace", "/ws", "--Write", "output.txt"})
+	remaining, err := clif.ParseArgs(&flags, []string{"--Workspace", "/ws", "--Write", "output.txt"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestParseAmbiguousShortcuts_Error(t *testing.T) {
 	}
 	var flags Flags
 	// Neither field should get a shortcut because both start with 'w'
-	_, err := clif.Parse(&flags, []string{"-w", "shortcut"})
+	_, err := clif.ParseArgs(&flags, []string{"-w", "shortcut"})
 	if err == nil {
 		t.Fatal("Expected error")
 	}
@@ -217,7 +217,7 @@ func TestParseHelpFlag(t *testing.T) {
 	var flags Flags
 	// Capture stdout by redirecting; we'll check that help is printed
 	// and ErrHelp is returned
-	_, err := clif.Parse(&flags, []string{"-Help"})
+	_, err := clif.ParseArgs(&flags, []string{"-Help"})
 	if err == nil {
 		t.Fatal("Expected ErrHelp when -Help flag is given")
 	}
@@ -233,7 +233,7 @@ func TestParseHelpLongFlag(t *testing.T) {
 
 	var flags Flags
 
-	_, err := clif.Parse(&flags, []string{"--Help"})
+	_, err := clif.ParseArgs(&flags, []string{"--Help"})
 
 	if err == nil {
 		t.Fatal("Expected ErrHelp when --Help flag is given")
@@ -251,7 +251,7 @@ func TestParseHelpLowercase(t *testing.T) {
 
 	var flags Flags
 
-	_, err := clif.Parse(&flags, []string{"-help"})
+	_, err := clif.ParseArgs(&flags, []string{"-help"})
 
 	if err == nil {
 		t.Fatal("Expected ErrHelp when -help flag is given (lowercase)")
@@ -270,7 +270,7 @@ func TestParseHelpWithOtherArgs(t *testing.T) {
 	var flags Flags
 
 	// Help should be processed even if there are other arguments before it
-	_, err := clif.Parse(&flags, []string{"-Workspace", "/test", "-Help"})
+	_, err := clif.ParseArgs(&flags, []string{"-Workspace", "/test", "-Help"})
 
 	if err == nil {
 		t.Fatal("Expected ErrHelp when -Help flag is present among other args")
@@ -289,7 +289,7 @@ func TestParseHelpShortFlag(t *testing.T) {
 
 	var flags Flags
 
-	_, err := clif.Parse(&flags, []string{"-h"})
+	_, err := clif.ParseArgs(&flags, []string{"-h"})
 
 	if err == nil {
 		t.Fatal("Expected ErrHelp when -h flag is given")
@@ -316,7 +316,7 @@ func TestAmbiguousShortcutsInHelp(t *testing.T) {
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	_, err := clif.Parse(&flags, []string{"--Help"})
+	_, err := clif.ParseArgs(&flags, []string{"--Help"})
 
 	w.Close()
 	os.Stdout = oldStdout
@@ -357,7 +357,7 @@ func TestParseUnknownLongFlag(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.Parse(&flags, []string{"--Unknown"})
+	_, err := clif.ParseArgs(&flags, []string{"--Unknown"})
 
 	if err == nil {
 		t.Error("Expected error for unknown long flag")
@@ -374,7 +374,7 @@ func TestParseUnknownLongFlagWithValue(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.Parse(&flags, []string{"--Unknown=value"})
+	_, err := clif.ParseArgs(&flags, []string{"--Unknown=value"})
 
 	if err == nil {
 		t.Error("Expected error for unknown long flag with value")
@@ -391,7 +391,7 @@ func TestParseUnknownShortFlag(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.Parse(&flags, []string{"-x"})
+	_, err := clif.ParseArgs(&flags, []string{"-x"})
 
 	if err == nil {
 		t.Fatal("Expected error for unknown short flag")
@@ -408,7 +408,7 @@ func TestParseUnknownShortFlagFullName(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.Parse(&flags, []string{"-Unknown"})
+	_, err := clif.ParseArgs(&flags, []string{"-Unknown"})
 
 	if err == nil {
 		t.Error("Expected error for unknown short flag with full name")
@@ -424,7 +424,7 @@ func TestSingleRequiredFlagNotSpecified(t *testing.T) {
 		Required1 string `clif:"This is a required flag"`
 		Optional  string
 	}
-	_, err := clif.Parse(&flags, []string{})
+	_, err := clif.ParseArgs(&flags, []string{})
 	if err == nil {
 		t.Fatal("Expected an error")
 	}
@@ -438,7 +438,7 @@ func TestMultipleRequiredFlagsNotSpecified(t *testing.T) {
 		AnotherRequired2 string `clif:"This is another required flag"`
 		Optional         string
 	}
-	_, err := clif.Parse(&flags, []string{})
+	_, err := clif.ParseArgs(&flags, []string{})
 	if err == nil {
 		t.Fatal("Expected an error")
 	}
@@ -453,7 +453,7 @@ func TestSingleRequiredFlagSpecified(t *testing.T) {
 	}
 	var flags Flags
 	// long flag
-	_, err := clif.Parse(&flags, []string{"-Required1", "foo"})
+	_, err := clif.ParseArgs(&flags, []string{"-Required1", "foo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestSingleRequiredFlagSpecified(t *testing.T) {
 		t.Fatalf("%#v\n!=\n%#v", target, flags)
 	}
 	// short flag
-	_, err = clif.Parse(&flags, []string{"-r", "foo"})
+	_, err = clif.ParseArgs(&flags, []string{"-r", "foo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +483,7 @@ func TestMultipleRequiredFlagSpecified(t *testing.T) {
 		Optional         string
 	}
 	var flags Flags
-	_, err := clif.Parse(&flags, []string{"-Required1", "foo", "-a", "bar"})
+	_, err := clif.ParseArgs(&flags, []string{"-Required1", "foo", "-a", "bar"})
 	if err != nil {
 		t.Fatal(err)
 	}

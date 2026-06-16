@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
 
 	"codeberg.org/yuce/go-clif"
 )
@@ -17,7 +16,7 @@ type Flags struct {
 
 func main1() error {
 	var flags Flags
-	args, err := clif.Parse(&flags, os.Args[1:],
+	args, err := clif.Parse(&flags,
 		clif.WithProg("sample-prog"),
 		clif.WithArgMin(0),
 		clif.WithArgMax(5),
