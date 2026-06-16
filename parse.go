@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -252,13 +253,14 @@ func Parse[T any](v *T, args []string, opts ...Option) ([]string, error) {
 		return nil, fmt.Errorf("at most %d arguments are accepted, got %d", op.ArgMax, len(positional))
 	}
 	if len(requiredFlags) > 0 {
+		fs := requiredFlags.Slice()
+		slices.Sort(fs)
 		var sb strings.Builder
 		sb.WriteString("required flag")
-		if len(requiredFlags) > 1 {
+		if len(fs) > 1 {
 			sb.WriteString("s")
 		}
 		sb.WriteString(" not set: ")
-		fs := requiredFlags.Slice()
 		sb.WriteString("-" + fs[0])
 		for _, f := range fs[1:] {
 			sb.WriteString(", -" + f)

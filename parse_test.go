@@ -434,15 +434,15 @@ func TestSingleRequiredFlagNotSpecified(t *testing.T) {
 
 func TestMultipleRequiredFlagsNotSpecified(t *testing.T) {
 	var flags struct {
-		Required1 string `clif:"This is a required flag"`
-		Required2 string `clif:"This is another required flag"`
-		Optional  string
+		Required1        string `clif:"This is a required flag"`
+		AnotherRequired2 string `clif:"This is another required flag"`
+		Optional         string
 	}
 	_, err := clif.Parse(&flags, []string{})
 	if err == nil {
 		t.Fatal("Expected an error")
 	}
-	targetErr := "required flags not set: -Required1, -Required2"
+	targetErr := "required flags not set: -AnotherRequired2, -Required1"
 	assert.StringEqual(targetErr, err.Error())
 }
 
