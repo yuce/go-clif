@@ -67,7 +67,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			helpText:  tag,
 			isBool:    isb,
 		}
-		if !isb && strings.Contains(tag, "required") {
+		if !isb && strings.Contains(tag, "required") && fieldVal.IsZero() {
 			requiredFlags.Add(info.longName)
 		}
 		switch fieldTyp.Type.Kind() {
@@ -97,8 +97,8 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		// Handle long flag like --Workspace or --File
-		if strings.HasPrefix(arg, "--") {
-			longFlag := strings.TrimPrefix(arg, "--")
+		if after, ok := strings.CutPrefix(arg, "--"); ok {
+			longFlag := after
 			if longFlag == "Help" || longFlag == "help" {
 				printHelp(op.Writer, os.Args[0], fieldInfoMap, flagToShortcuts, op)
 				return nil, ErrHelp

@@ -497,10 +497,28 @@ func TestMultipleRequiredFlagSpecified(t *testing.T) {
 	}
 }
 
+func TestRequiredFlagExists(t *testing.T) {
+	type Flags struct {
+		Req string `clif:"This is a required arg"`
+	}
+	flags := Flags{
+		Req: "some-value",
+	}
+	_, err := clif.ParseArgs(&flags, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := Flags{
+		Req: "some-value",
+	}
+	if !reflect.DeepEqual(target, flags) {
+		t.Fatalf("%#v\n!=\n%#v", target, flags)
+	}
+}
+
 func TestWithVersion(t *testing.T) {
 	var flags struct{}
 	for _, flag := range []string{"-Version", "-v"} {
-		flag := flag
 		t.Run(flag, func(t *testing.T) {
 			buf := &bytes.Buffer{}
 			_, err := clif.ParseArgs(&flags, []string{flag},
