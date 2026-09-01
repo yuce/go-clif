@@ -531,3 +531,166 @@ func TestWithVersion(t *testing.T) {
 		})
 	}
 }
+
+// --- Regression tests for bugs in PROBLEMS.md ---
+
+// TestParseUintScalar verifies that scalar uint fields are parsed correctly (Bug #1).
+func TestParseUintScalar(t *testing.T) {
+	type Flags struct {
+		Limit uint `clif:"Maximum limit"`
+		Port  uint16
+	}
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-Limit", "42", "-Port", "8080"})
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if flags.Limit != 42 {
+		t.Errorf("Expected Limit=42, got %d", flags.Limit)
+	}
+	if flags.Port != 8080 {
+		t.Errorf("Expected Port=8080, got %d", flags.Port)
+	}
+}
+
+// TestParseUintScalarLongForm verifies uint parsing with --Flag=value form (Bug #1).
+func TestParseUintScalarLongForm(t *testing.T) {
+	type Flags struct {
+		Limit uint
+	}
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--Limit=99"})
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if flags.Limit != 99 {
+		t.Errorf("Expected Limit=99, got %d", flags.Limit)
+	}
+}
+
+// TestParseUintScalarInvalid verifies that an invalid uint value produces an error (Bug #1).
+func TestParseUintScalarInvalid(t *testing.T) {
+	type Flags struct {
+		Limit uint
+	}
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-Limit", "not-a-number"})
+	if err == nil {
+		t.Fatal("Expected error for invalid uint value")
+	}
+	if !strings.Contains(err.Error(), "invalid unsigned integer") {
+		t.Errorf("Expected 'invalid unsigned integer' in error, got: %v", err)
+	}
+}
+
+// TestHelpSliceTypes verifies that help output shows the correct type for slice fields (Bug #2).
+func TestHelpSliceTypes(t *testing.T) {
+	type Flags struct {
+		Ints   []int     `clif:"Integer values"`
+		Uints  []uint    `clif:"Unsigned integer values"`
+		Floats []float64 `clif:"Float values"`
+		Bools  []bool    `clif:"Boolean values"`
+		Strs   []string  `clif:"String values"`
+	}
+
+	var flags Flags
+	buf := &bytes.Buffer{}
+	_, err := clif.ParseArgs(&flags, []string{"--Help"}, clif.WithWriter(buf))
+	if !errors.Is(err, clif.ErrHelp) {
+		t.Fatalf("Expected ErrHelp, got: %v", err)
+	}
+
+	output := buf.String()
+
+	checks := []struct {
+		flag string
+		typ  string
+	}{
+		{"--Ints", "int"},
+		{"--Uints", "uint"},
+		{"--Floats", "float"},
+		{"--Bools", "bool"},
+		{"--Strs", "string"},
+	}
+
+	for _, c := range checks {
+		// Find the line containing the flag and check it has the right type
+		found := false
+		for _, line := range strings.Split(output, "\n") {
+			if strings.Contains(line, c.flag) && strings.Contains(line, "(can be repeated)") {
+				found = true
+				if !strings.Contains(line, "("+c.typ+")") {
+					t.Errorf("Expected %s to show type (%s), got line: %s", c.flag, c.typ, line)
+				}
+				break
+			}
+		}
+		if !found {
+			t.Errorf("Expected flag %s in help output", c.flag)
+		}
+	}
+}
+
+// TestHelpScalarUintType verifies that help output shows "uint" for scalar uint fields (Bug #1 + #2).
+func TestHelpScalarUintType(t *testing.T) {
+	type Flags struct {
+		Limit uint `clif:"Maximum limit"`
+	}
+
+	var flags Flags
+	buf := &bytes.Buffer{}
+	_, err := clif.ParseArgs(&flags, []string{"--Help"}, clif.WithWriter(buf))
+	if !errors.Is(err, clif.ErrHelp) {
+		t.Fatalf("Expected ErrHelp, got: %v", err)
+	}
+
+	output := buf.String()
+	if !strings.Contains(output, "(uint)") {
+		t.Errorf("Expected help to show (uint) for uint field, got:\n%s", output)
+	}
+}
+
+// TestRequiredFlagInlineLongForm verifies that --Flag=value clears the required flag (Bug #3).
+func TestRequiredFlagInlineLongForm(t *testing.T) {
+	type Flags struct {
+		Req string `clif:"This is a required flag"`
+	}
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--Req=foo"})
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if flags.Req != "foo" {
+		t.Errorf("Expected Req=foo, got %s", flags.Req)
+	}
+}
+
+// TestRequiredFlagLowercaseLongForm verifies that --lowercase clears the required flag (Bug #3).
+func TestRequiredFlagLowercaseLongForm(t *testing.T) {
+	type Flags struct {
+		Req string `clif:"This is a required flag"`
+	}
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--req", "foo"})
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if flags.Req != "foo" {
+		t.Errorf("Expected Req=foo, got %s", flags.Req)
+	}
+}
+
+// TestRequiredFlagTitleCaseLongForm verifies that --Req (exact case) clears the required flag (Bug #3).
+func TestRequiredFlagTitleCaseLongForm(t *testing.T) {
+	type Flags struct {
+		Req string `clif:"This is a required flag"`
+	}
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--Req", "foo"})
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if flags.Req != "foo" {
+		t.Errorf("Expected Req=foo, got %s", flags.Req)
+	}
+}

@@ -1,4 +1,8 @@
 
-all.do: [
+task.all.dep: [
+    | test
+]
+
+task.test.do: [
 	| go test ./...
 ]

@@ -116,6 +116,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 				if !exists {
 					return nil, fmt.Errorf("unknown flag --%s", flagName)
 				}
+				requiredFlags.Remove(info.longName)
 				if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
 					return nil, fmt.Errorf("invalid value for --%s: %v", flagName, err)
 				}
@@ -126,7 +127,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			if !exists {
 				return nil, fmt.Errorf("unknown flag -%s", flagName)
 			}
-			requiredFlags.Remove(flagName)
+			requiredFlags.Remove(info.longName)
 			if info.isSlice || info.isBool {
 				if info.isBool {
 					setFieldBool(val.Field(info.fieldIdx))
@@ -294,9 +295,11 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			sb.WriteString("s")
 		}
 		sb.WriteString(" not set: ")
-		sb.WriteString("-" + fs[0])
+		sb.WriteString("-")
+		sb.WriteString(fs[0])
 		for _, f := range fs[1:] {
-			sb.WriteString(", -" + f)
+			sb.WriteString(", -")
+			sb.WriteString(f)
 		}
 		return nil, errors.New(sb.String())
 	}
@@ -310,6 +313,7 @@ const (
 	scalarInt
 	scalarFloat
 	scalarBool
+	scalarUint
 )
 
 type sliceType int
@@ -358,7 +362,7 @@ func getScalarType(kind reflect.Kind) scalarType {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return scalarInt
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return 3 // scalarUintConst
+		return scalarUint
 	case reflect.Float32, reflect.Float64:
 		return scalarFloat
 	case reflect.Bool:
@@ -375,7 +379,7 @@ func getSliceType(kind reflect.Kind) sliceType {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return sliceInt
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return 2 // sliceUint
+		return sliceUint
 	case reflect.Float32, reflect.Float64:
 		return sliceFloat
 	case reflect.Bool:
@@ -403,6 +407,12 @@ func setScalarValue(fieldVal reflect.Value, value string, info *fieldInfo) error
 			return fmt.Errorf("invalid integer: %v", err)
 		}
 		fieldVal.SetInt(i)
+	case scalarUint:
+		u, err := strconv.ParseUint(value, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid unsigned integer: %v", err)
+		}
+		fieldVal.SetUint(u)
 	case scalarFloat:
 		f, err := strconv.ParseFloat(value, 64)
 		if err != nil {
@@ -468,11 +478,12 @@ func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldIn
 		argName = "arg"
 	}
 	if opts.ArgMin == 0 {
-		if opts.ArgMax == 0 {
+		switch opts.ArgMax {
+		case 0:
 			argName = ""
-		} else if opts.ArgMax == 1 {
+		case 1:
 			argName = fmt.Sprintf("[%s]", argName)
-		} else {
+		default:
 			argName = fmt.Sprintf("[%s...]", argName)
 		}
 	} else if opts.ArgMax > 1 {
@@ -508,7 +519,7 @@ func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldIn
 			// No valid shortcut due to ambiguity - only show long flag
 			longFlag = fmt.Sprintf("\t--%s", info.longName)
 		}
-		typeStr := getTypeString(info.scalarType, info.sliceType)
+		typeStr := getTypeString(info.scalarType, info.sliceType, info.isSlice)
 		if info.isSlice {
 			fmt.Fprintf(w, "%s (%s) (can be repeated)\n", longFlag, typeStr)
 		} else if info.isBool {
@@ -525,12 +536,30 @@ func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldIn
 	}
 }
 
-func getTypeString(scalar scalarType, slice sliceType) string {
+func getTypeString(scalar scalarType, slice sliceType, isSlice bool) string {
+	if isSlice {
+		switch slice {
+		case sliceString:
+			return "string"
+		case sliceInt:
+			return "int"
+		case sliceUint:
+			return "uint"
+		case sliceFloat:
+			return "float"
+		case sliceBool:
+			return "bool"
+		default:
+			return "unknown"
+		}
+	}
 	switch scalar {
 	case scalarString:
 		return "string"
 	case scalarInt:
 		return "int"
+	case scalarUint:
+		return "uint"
 	case scalarFloat:
 		return "float"
 	case scalarBool:
