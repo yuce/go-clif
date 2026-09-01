@@ -49,6 +49,7 @@ Each **exported** field in the target struct corresponds to a command-line flag.
 | `Verbose bool` | `-Verbose` or `--Verbose` | Boolean flag (no value required) |
 | `Target []string` | `-Target value` (repeatable) | Slice of strings, flag can be repeated |
 | `Timeouts []int` | `-Timeouts value` (repeatable) | Slice of ints, flag can be repeated |
+| `KeyValue map[string]string` | `-KeyValue key=value` (repeatable) | Map of string to string, each occurrence adds a key-value pair |
 
 ### Supported Types
 
@@ -65,6 +66,9 @@ Each **exported** field in the target struct corresponds to a command-line flag.
 - `[]uint`, `[]uint8`, `[]uint16`, `[]uint32`, `[]uint64`
 - `[]float32`, `[]float64`
 - `[]bool`
+
+#### Map Types
+- `map[string]string` — each flag occurrence expects a `key=value` argument. The flag can be repeated to add multiple entries. If the same key is used multiple times, the last value wins.
 
 ### Flag Syntax
 
@@ -86,6 +90,11 @@ Flags can be specified in multiple ways:
 # Boolean flags can also use inline values
 -Verbose=true
 -Verbose=false
+
+# Map flags (key=value format)
+-KeyValue key1=value1
+-KeyValue key2=value2
+--KeyValue key3=value3
 ```
 
 ## Shortcuts
@@ -230,6 +239,43 @@ $ mycommand -Help
 
 # Version (if WithVersion is set)
 $ mycommand -Version
+```
+
+### Map Flags
+
+```go
+package main
+
+import (
+    "fmt"
+
+    "codeberg.org/yuce/go-clif"
+)
+
+type Flags struct {
+    KeyValue map[string]string `clif:"Key-value pairs in key=value format"`
+}
+
+func main() {
+    var flags Flags
+
+    _, err := clif.Parse(&flags)
+    if err != nil {
+        if !clif.IsEarlyExit(err) {
+            panic(err)
+        }
+        return
+    }
+
+    fmt.Printf("KeyValues: %v\n", flags.KeyValue)
+}
+```
+
+```bash
+$ mycommand -KeyValue key1=value1 -KeyValue key2=value2
+
+# Flags populate:
+# flags.KeyValue = map[string]string{"key1": "value1", "key2": "value2"}
 ```
 
 ## License

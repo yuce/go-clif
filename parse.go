@@ -75,6 +75,12 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			info.isSlice = true
 			elemKind := fieldTyp.Type.Elem().Kind()
 			info.sliceType = getSliceType(elemKind)
+		case reflect.Map:
+			if fieldTyp.Type.Key().Kind() == reflect.String && fieldTyp.Type.Elem().Kind() == reflect.String {
+				info.isMap = true
+			} else {
+				return nil, fmt.Errorf("unsupported map type for field %s: only map[string]string is supported", fieldTyp.Name)
+			}
 		default:
 			info.scalarType = getScalarType(fieldTyp.Type.Kind())
 		}
@@ -134,7 +140,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 				}
 				continue
 			}
-			// Need to get value from next argument
+			// Need to get value from next argument (for scalar, map)
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
 				return nil, fmt.Errorf("flag -%s requires a value", flagName)
 			}
@@ -179,7 +185,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 					if info.shortName == shortcutChar {
 						found = true
 						requiredFlags.Remove(info.longName)
-						if info.isSlice {
+						if info.isSlice || info.isMap {
 							value := inlineValue
 							if value == "" {
 								if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
@@ -189,7 +195,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 									return nil, fmt.Errorf("flag -%s requires a value", shortcutChar)
 								}
 							}
-							if err := appendSliceValue(val.Field(info.fieldIdx), value, info); err != nil {
+							if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
 								return nil, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
 							}
 						} else if info.isBool {
@@ -229,8 +235,8 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			info, exists := fieldInfoMap[strings.ToLower(shortPart)]
 			if exists {
 				requiredFlags.Remove(info.longName)
-				if info.isSlice {
-					// Slice fields need a value from next argument
+				if info.isSlice || info.isMap {
+					// Slice and map fields need a value from next argument
 					value := inlineValue
 					if value == "" {
 						if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
@@ -240,7 +246,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 						i++ // Skip the next argument since we're using it as value
 						value = nextArg
 					}
-					if err := appendSliceValue(val.Field(info.fieldIdx), value, info); err != nil {
+					if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
 						return nil, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
 					}
 					continue
@@ -334,6 +340,7 @@ type fieldInfo struct {
 	helpText   string
 	isBool     bool
 	isSlice    bool
+	isMap      bool
 	scalarType scalarType
 	sliceType  sliceType
 }
@@ -389,10 +396,13 @@ func getSliceType(kind reflect.Kind) sliceType {
 	}
 }
 
-// setFieldFromValue sets a field from a value string, handling both scalar and slice types
+// setFieldFromValue sets a field from a value string, handling scalar, slice, and map types
 func setFieldFromValue(fieldVal reflect.Value, value string, info *fieldInfo) error {
 	if info.isSlice {
 		return appendSliceValue(fieldVal, value, info)
+	}
+	if info.isMap {
+		return setMapValue(fieldVal, value)
 	}
 	return setScalarValue(fieldVal, value, info)
 }
@@ -468,6 +478,21 @@ func appendSliceValue(fieldVal reflect.Value, value string, info *fieldInfo) err
 	return nil
 }
 
+func setMapValue(fieldVal reflect.Value, value string) error {
+	key, val, found := strings.Cut(value, "=")
+	if !found {
+		return fmt.Errorf("invalid key=value format: %q (expected key=value)", value)
+	}
+	if key == "" {
+		return fmt.Errorf("empty key in key=value pair: %q", value)
+	}
+	if fieldVal.IsNil() {
+		fieldVal.Set(reflect.MakeMap(fieldVal.Type()))
+	}
+	fieldVal.SetMapIndex(reflect.ValueOf(key), reflect.ValueOf(val))
+	return nil
+}
+
 func setFieldBool(fieldVal reflect.Value) {
 	fieldVal.SetBool(true)
 }
@@ -519,12 +544,15 @@ func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldIn
 			// No valid shortcut due to ambiguity - only show long flag
 			longFlag = fmt.Sprintf("\t--%s", info.longName)
 		}
-		typeStr := getTypeString(info.scalarType, info.sliceType, info.isSlice)
-		if info.isSlice {
+		if info.isMap {
+			fmt.Fprintf(w, "%s (key=value) (can be repeated)\n", longFlag)
+		} else if info.isSlice {
+			typeStr := getTypeString(info.scalarType, info.sliceType, info.isSlice)
 			fmt.Fprintf(w, "%s (%s) (can be repeated)\n", longFlag, typeStr)
 		} else if info.isBool {
 			fmt.Fprintf(w, "%s\n", longFlag)
 		} else {
+			typeStr := getTypeString(info.scalarType, info.sliceType, info.isSlice)
 			fmt.Fprintf(w, "%s (%s)\n", longFlag, typeStr)
 		}
 		if info.helpText != "" {

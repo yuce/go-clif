@@ -694,3 +694,276 @@ func TestRequiredFlagTitleCaseLongForm(t *testing.T) {
 		t.Errorf("Expected Req=foo, got %s", flags.Req)
 	}
 }
+
+// --- Map[string]string tests ---
+
+func TestParseMapBasic(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string `clif:"Key-value pairs"`
+	}
+
+	var flags Flags
+	remaining, err := clif.ParseArgs(&flags, []string{"-KeyValue", "key1=value1", "-KeyValue", "key2=value2"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"key1": "value1", "key2": "value2"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+
+	if len(remaining) != 0 {
+		t.Errorf("Expected no remaining args, got %v", remaining)
+	}
+}
+
+func TestParseMapLongForm(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--KeyValue", "key1=value1"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"key1": "value1"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+}
+
+func TestParseMapInlineLongForm(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--KeyValue=key1=value1"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"key1": "value1"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+}
+
+func TestParseMapShortcut(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-k", "key1=value1"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"key1": "value1"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+}
+
+func TestParseMapShortcutInline(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-k=key1=value1"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"key1": "value1"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+}
+
+func TestParseMapOverwriteKey(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-KeyValue", "key=value1", "-KeyValue", "key=value2"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"key": "value2"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+}
+
+func TestParseMapValueWithEquals(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-KeyValue", "key=value=with=equals"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"key": "value=with=equals"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+}
+
+func TestParseMapInvalidFormat(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-KeyValue", "no-equals-sign"})
+
+	if err == nil {
+		t.Fatal("Expected error for invalid key=value format")
+	}
+	if !strings.Contains(err.Error(), "invalid key=value format") {
+		t.Errorf("Expected 'invalid key=value format' in error, got: %v", err)
+	}
+}
+
+func TestParseMapEmptyKey(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-KeyValue", "=value"})
+
+	if err == nil {
+		t.Fatal("Expected error for empty key")
+	}
+	if !strings.Contains(err.Error(), "empty key") {
+		t.Errorf("Expected 'empty key' in error, got: %v", err)
+	}
+}
+
+func TestParseMapRequiresValue(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-KeyValue"})
+
+	if err == nil {
+		t.Fatal("Expected error when map flag has no value")
+	}
+	if !strings.Contains(err.Error(), "requires a value") {
+		t.Errorf("Expected 'requires a value' in error, got: %v", err)
+	}
+}
+
+func TestParseUnsupportedMapType(t *testing.T) {
+	type Flags struct {
+		IntMap map[string]int
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, nil)
+
+	if err == nil {
+		t.Fatal("Expected error for unsupported map type")
+	}
+	if !strings.Contains(err.Error(), "unsupported map type") {
+		t.Errorf("Expected 'unsupported map type' in error, got: %v", err)
+	}
+}
+
+func TestParseMapHelpOutput(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string `clif:"Key-value pairs"`
+	}
+
+	var flags Flags
+	buf := &bytes.Buffer{}
+	_, err := clif.ParseArgs(&flags, []string{"--Help"}, clif.WithWriter(buf))
+	if !errors.Is(err, clif.ErrHelp) {
+		t.Fatalf("Expected ErrHelp, got: %v", err)
+	}
+
+	output := buf.String()
+	if !strings.Contains(output, "(key=value)") {
+		t.Errorf("Expected help to show (key=value) for map field, got:\n%s", output)
+	}
+	if !strings.Contains(output, "(can be repeated)") {
+		t.Errorf("Expected help to show (can be repeated) for map field, got:\n%s", output)
+	}
+}
+
+func TestParseMapWithOtherFlags(t *testing.T) {
+	type Flags struct {
+		KeyValue  map[string]string
+		Workspace string
+		Verbose   bool
+	}
+
+	var flags Flags
+	remaining, err := clif.ParseArgs(&flags, []string{
+		"-KeyValue", "a=1",
+		"--Workspace", "/ws",
+		"-Verbose",
+		"positional",
+	}, clif.WithArgMin(1))
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"a": "1"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+	if flags.Workspace != "/ws" {
+		t.Errorf("Expected Workspace=/ws, got %s", flags.Workspace)
+	}
+	if !flags.Verbose {
+		t.Error("Expected Verbose=true")
+	}
+	if len(remaining) != 1 || remaining[0] != "positional" {
+		t.Errorf("Expected [positional], got %v", remaining)
+	}
+}
+
+func TestParseMapMultipleKeysSameFlag(t *testing.T) {
+	type Flags struct {
+		KeyValue map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{
+		"-KeyValue", "x=1",
+		"-KeyValue", "y=2",
+		"-KeyValue", "z=3",
+	})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	expected := map[string]string{"x": "1", "y": "2", "z": "3"}
+	if !reflect.DeepEqual(expected, flags.KeyValue) {
+		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
+	}
+}
