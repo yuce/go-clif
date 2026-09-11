@@ -102,6 +102,11 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	var positional []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		// If -- is encountered, discard it and treat all remaining args as positional
+		if arg == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
 		// Handle long flag like --Workspace or --File
 		if after, ok := strings.CutPrefix(arg, "--"); ok {
 			longFlag := after

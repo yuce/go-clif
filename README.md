@@ -155,6 +155,17 @@ Arguments that are not consumed as flags are returned as the first return value.
 - If `WithArgMax(n)` is set, at most `n` positional args are accepted.
 - If `ArgMin > ArgMax`, then `ArgMax` is set to `ArgMin` (i.e., exactly that many args are required).
 
+### End of Flags (`--`)
+
+The special argument `--` signals the end of flags. When encountered, it is discarded and all subsequent arguments are treated as positional arguments, even if they start with a dash:
+
+```bash
+# Everything after -- is positional, even if it looks like a flag
+$ mycommand --Verbose -- -not-a-flag another-arg
+
+# remainingArgs = ["-not-a-flag", "another-arg"]
+```
+
 ## Options
 
 The following options are supported:

@@ -967,3 +967,177 @@ func TestParseMapMultipleKeysSameFlag(t *testing.T) {
 		t.Errorf("Expected %v, got %v", expected, flags.KeyValue)
 	}
 }
+
+// --- Tests for -- (end of flags) ---
+
+func TestParseDoubleDashBasic(t *testing.T) {
+	type Flags struct {
+		Verbose bool
+	}
+
+	var flags Flags
+	remaining, err := clif.ParseArgs(&flags, []string{"-Verbose", "--", "arg1", "arg2"}, clif.WithArgMin(1), clif.WithArgMax(2))
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	if !flags.Verbose {
+		t.Error("Expected Verbose=true")
+	}
+
+	expected := []string{"arg1", "arg2"}
+	if !reflect.DeepEqual(expected, remaining) {
+		t.Errorf("Expected %v, got %v", expected, remaining)
+	}
+}
+
+func TestParseDoubleDashFlagsAfter(t *testing.T) {
+	type Flags struct {
+		Verbose bool
+	}
+
+	var flags Flags
+	// Arguments after -- should be treated as positional even if they look like flags
+	remaining, err := clif.ParseArgs(&flags, []string{"--", "-not-a-flag", "--another"}, clif.WithArgMin(1), clif.WithArgMax(2))
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	if flags.Verbose {
+		t.Error("Expected Verbose=false (flag after -- should be positional)")
+	}
+
+	expected := []string{"-not-a-flag", "--another"}
+	if !reflect.DeepEqual(expected, remaining) {
+		t.Errorf("Expected %v, got %v", expected, remaining)
+	}
+}
+
+func TestParseDoubleDashNoArgsAfter(t *testing.T) {
+	type Flags struct {
+		Verbose bool
+	}
+
+	var flags Flags
+	remaining, err := clif.ParseArgs(&flags, []string{"-Verbose", "--"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	if !flags.Verbose {
+		t.Error("Expected Verbose=true")
+	}
+
+	if len(remaining) != 0 {
+		t.Errorf("Expected no remaining args, got %v", remaining)
+	}
+}
+
+func TestParseDoubleDashOnlyArg(t *testing.T) {
+	type Flags struct {
+		Verbose bool
+	}
+
+	var flags Flags
+	remaining, err := clif.ParseArgs(&flags, []string{"--"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	if flags.Verbose {
+		t.Error("Expected Verbose=false")
+	}
+
+	if len(remaining) != 0 {
+		t.Errorf("Expected no remaining args, got %v", remaining)
+	}
+}
+
+func TestParseDoubleDashWithMixedFlags(t *testing.T) {
+	type Flags struct {
+		Workspace string
+		Verbose   bool
+	}
+
+	var flags Flags
+	remaining, err := clif.ParseArgs(&flags, []string{
+		"--Workspace", "/ws",
+		"-Verbose",
+		"--",
+		"file1.txt",
+		"-not-a-flag",
+	}, clif.WithArgMin(2))
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	if flags.Workspace != "/ws" {
+		t.Errorf("Expected Workspace=/ws, got %s", flags.Workspace)
+	}
+
+	if !flags.Verbose {
+		t.Error("Expected Verbose=true")
+	}
+
+	expected := []string{"file1.txt", "-not-a-flag"}
+	if !reflect.DeepEqual(expected, remaining) {
+		t.Errorf("Expected %v, got %v", expected, remaining)
+	}
+}
+
+func TestParseDoubleDashRespectsArgMax(t *testing.T) {
+	type Flags struct {
+		Verbose bool
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--", "arg1", "arg2", "arg3"}, clif.WithArgMax(2))
+
+	if err == nil {
+		t.Fatal("Expected error when too many positional args after --")
+	}
+
+	if !strings.Contains(err.Error(), "at most 2 arguments are accepted") {
+		t.Errorf("Expected 'at most 2 arguments are accepted' in error, got: %v", err)
+	}
+}
+
+func TestParseDoubleDashRespectsArgMin(t *testing.T) {
+	type Flags struct {
+		Verbose bool
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--", "arg1"}, clif.WithArgMin(2))
+
+	if err == nil {
+		t.Fatal("Expected error when not enough positional args after --")
+	}
+
+	if !strings.Contains(err.Error(), "at least 2 arguments are required") {
+		t.Errorf("Expected 'at least 2 arguments are required' in error, got: %v", err)
+	}
+}
+
+func TestParseDoubleDashNoArgLimitError(t *testing.T) {
+	type Flags struct {
+		Verbose bool
+	}
+
+	var flags Flags
+	// Without WithArgMin/WithArgMax, positional args after -- should still error
+	_, err := clif.ParseArgs(&flags, []string{"--", "arg1"})
+
+	if err == nil {
+		t.Fatal("Expected error when positional args exist without arg limits")
+	}
+
+	if !strings.Contains(err.Error(), "expected no arguments") {
+		t.Errorf("Expected 'expected no arguments' in error, got: %v", err)
+	}
+}
