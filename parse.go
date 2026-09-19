@@ -47,44 +47,9 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	}
 	op.ApplyDefaults()
 	val := reflect.ValueOf(v).Elem()
-	typ := val.Type()
-	requiredFlags := types.NewSet[string]()
-	// Build field info map for quick lookup
-	fieldInfoMap := make(map[string]*fieldInfo)
-	for i := 0; i < typ.NumField(); i++ {
-		fieldTyp := typ.Field(i)
-		fieldVal := val.Field(i)
-		if !fieldVal.CanSet() {
-			continue // Skip unexported fields
-		}
-		tag := fieldTyp.Tag.Get("clif")
-		isb := fieldTyp.Type.Kind() == reflect.Bool
-		info := &fieldInfo{
-			name:      strings.ToLower(fieldTyp.Name),
-			shortName: strings.ToLower(string(fieldTyp.Name[0])),
-			longName:  fieldTyp.Name,
-			fieldIdx:  i,
-			helpText:  tag,
-			isBool:    isb,
-		}
-		if !isb && strings.Contains(tag, "required") && fieldVal.IsZero() {
-			requiredFlags.Add(info.longName)
-		}
-		switch fieldTyp.Type.Kind() {
-		case reflect.Slice:
-			info.isSlice = true
-			elemKind := fieldTyp.Type.Elem().Kind()
-			info.sliceType = getSliceType(elemKind)
-		case reflect.Map:
-			if fieldTyp.Type.Key().Kind() == reflect.String && fieldTyp.Type.Elem().Kind() == reflect.String {
-				info.isMap = true
-			} else {
-				return nil, fmt.Errorf("unsupported map type for field %s: only map[string]string is supported", fieldTyp.Name)
-			}
-		default:
-			info.scalarType = getScalarType(fieldTyp.Type.Kind())
-		}
-		fieldInfoMap[info.name] = info
+	fieldInfoMap, err := buildFieldInfo(v)
+	if err != nil {
+		return nil, err
 	}
 	// Check for conflicts with Help flag
 	if _, exists := fieldInfoMap["help"]; exists {
@@ -98,26 +63,109 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	}
 	// Determine shortcuts (only when unambiguous)
 	shortcuts, flagToShortcuts := calculateShortcuts(fieldInfoMap)
-	// Process arguments
-	var positional []string
-	for i := 0; i < len(args); i++ {
+	positional, nextIdx, requiredFlags, early, err := scanFlags(val, args, 0, fieldInfoMap, shortcuts, flagToShortcuts, op.Version != "")
+	if err != nil {
+		return nil, err
+	}
+	switch early {
+	case earlyHelp:
+		printHelp(op.Writer, os.Args[0], fieldInfoMap, flagToShortcuts, op)
+		return nil, ErrHelp
+	case earlyVersion:
+		fmt.Fprintln(op.Writer, op.Version)
+		return nil, ErrVersion
+	}
+	// Everything from the stopping point on is positional. The "--"
+	// separator, if present, is discarded.
+	if nextIdx < len(args) {
+		start := nextIdx
+		if args[nextIdx] == "--" {
+			start = nextIdx + 1
+		}
+		positional = append(positional, args[start:]...)
+	}
+	if op.ArgMin == 0 && op.ArgMax == 0 && len(positional) > 0 {
+		return nil, fmt.Errorf("expected no arguments, see -Help")
+	}
+	if len(positional) < op.ArgMin {
+		return nil, fmt.Errorf("at least %d arguments are required, got %d", op.ArgMin, len(positional))
+	}
+	if len(positional) > op.ArgMax {
+		return nil, fmt.Errorf("at most %d arguments are accepted, got %d", op.ArgMax, len(positional))
+	}
+	if len(requiredFlags) > 0 {
+		return nil, requiredFlagsError(requiredFlags)
+	}
+	return positional, nil
+}
+
+// requiredFlagsError returns an aggregated error for the missing required flags.
+func requiredFlagsError(requiredFlags types.Set[string]) error {
+	fs := requiredFlags.Slice()
+	slices.Sort(fs)
+	var sb strings.Builder
+	sb.WriteString("required flag")
+	if len(fs) > 1 {
+		sb.WriteString("s")
+	}
+	sb.WriteString(" not set: ")
+	sb.WriteString("-")
+	sb.WriteString(fs[0])
+	for _, f := range fs[1:] {
+		sb.WriteString(", -")
+		sb.WriteString(f)
+	}
+	return errors.New(sb.String())
+}
+
+// earlyResult encodes an early-exit request detected while scanning flags.
+type earlyResult int
+
+const (
+	earlyNone earlyResult = iota
+	earlyHelp
+	earlyVersion
+)
+
+// scanFlags consumes flags from args starting at index start, setting fields
+// described by fieldInfoMap on val. It stops at the first token that is not a
+// flag or a flag value, returning the positional tokens seen before that
+// point, the index of the first unconsumed token (nextIdx == len(args) if
+// input was fully consumed), the set of required flags still unset, and any
+// early-exit request (help/version). When nextIdx < len(args), the token at
+// args[nextIdx] is either "--" or a non-flag token: everything from args[i:]
+// onwards is returned verbatim in positional (the "--" itself is not
+// included; callers decide how to treat the "--" separator). In action mode
+// the caller treats such tokens as the action word plus the action's raw
+// tail.
+// scanFlags does not print help or version itself; it only reports them via
+// earlyResult so callers decide how to react.
+func scanFlags(val reflect.Value, args []string, start int,
+	fieldInfoMap map[string]*fieldInfo,
+	shortcuts map[rune]struct{}, flagToShortcuts map[string]string,
+	checkVersion bool,
+) (positional []string, nextIdx int, requiredFlags types.Set[string], early earlyResult, err error) {
+	requiredFlags = types.NewSet[string]()
+	for _, info := range fieldInfoMap {
+		if info.required && val.Field(info.fieldIdx).IsZero() {
+			requiredFlags.Add(info.longName)
+		}
+	}
+	for i := start; i < len(args); i++ {
 		arg := args[i]
-		// If -- is encountered, discard it and treat all remaining args as positional
+		// If -- is encountered, stop here and let the caller handle it
 		if arg == "--" {
-			positional = append(positional, args[i+1:]...)
-			break
+			return nil, i, requiredFlags, earlyNone, nil
 		}
 		// Handle long flag like --Workspace or --File
 		if after, ok := strings.CutPrefix(arg, "--"); ok {
 			longFlag := after
 			if longFlag == "Help" || longFlag == "help" {
-				printHelp(op.Writer, os.Args[0], fieldInfoMap, flagToShortcuts, op)
-				return nil, ErrHelp
+				return nil, i, requiredFlags, earlyHelp, nil
 			}
-			if op.Version != "" {
+			if checkVersion {
 				if longFlag == "Version" || longFlag == "version" {
-					fmt.Fprintln(op.Writer, op.Version)
-					return nil, ErrVersion
+					return nil, i, requiredFlags, earlyVersion, nil
 				}
 			}
 			if idx := strings.IndexRune(longFlag, '='); idx != -1 {
@@ -125,18 +173,18 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 				value := longFlag[idx+1:]
 				info, exists := fieldInfoMap[strings.ToLower(flagName)]
 				if !exists {
-					return nil, fmt.Errorf("unknown flag --%s", flagName)
+					return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag --%s", flagName)
 				}
 				requiredFlags.Remove(info.longName)
 				if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
-					return nil, fmt.Errorf("invalid value for --%s: %v", flagName, err)
+					return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for --%s: %v", flagName, err)
 				}
 				continue
 			}
 			flagName := longFlag
 			info, exists := fieldInfoMap[strings.ToLower(flagName)]
 			if !exists {
-				return nil, fmt.Errorf("unknown flag -%s", flagName)
+				return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag -%s", flagName)
 			}
 			requiredFlags.Remove(info.longName)
 			if info.isSlice || info.isBool {
@@ -147,12 +195,12 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			}
 			// Need to get value from next argument (for scalar, map)
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return nil, fmt.Errorf("flag -%s requires a value", flagName)
+				return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s requires a value", flagName)
 			}
 			nextArg := args[i+1]
 			i++ // Skip the next argument since we're using it as value
 			if err := setFieldFromValue(val.Field(info.fieldIdx), nextArg, info); err != nil {
-				return nil, fmt.Errorf("invalid value for -%s: %v", flagName, err)
+				return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", flagName, err)
 			}
 			continue
 		}
@@ -167,14 +215,12 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			}
 			// Check for built-in Help flag first (-Help, -help, or -h)
 			if strings.EqualFold(shortPart, "help") || shortPart == "h" {
-				printHelp(op.Writer, os.Args[0], fieldInfoMap, flagToShortcuts, op)
-				return nil, ErrHelp
+				return nil, i, requiredFlags, earlyHelp, nil
 			}
-			if op.Version != "" {
-				// Check for built-in Version flag first (-Version, -version, or -h)
+			if checkVersion {
+				// Check for built-in Version flag first (-Version, -version, or -v)
 				if strings.EqualFold(shortPart, "version") || shortPart == "v" {
-					fmt.Fprintln(op.Writer, op.Version)
-					return nil, ErrVersion
+					return nil, i, requiredFlags, earlyVersion, nil
 				}
 			}
 			// First check if it's a shortcut (single letter + optional value)
@@ -184,7 +230,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 				_, ok := shortcuts[rune(shortcutChar[0])]
 				if !ok {
 					// ambiguous flag
-					return nil, fmt.Errorf("unknown flag %s", arg)
+					return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag %s", arg)
 				}
 				for _, info := range fieldInfoMap {
 					if info.shortName == shortcutChar {
@@ -197,18 +243,18 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 									value = args[i+1]
 									i++
 								} else {
-									return nil, fmt.Errorf("flag -%s requires a value", shortcutChar)
+									return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s requires a value", shortcutChar)
 								}
 							}
 							if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
-								return nil, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
+								return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
 							}
 						} else if info.isBool {
 							// For boolean flags, inline value like -Verbose=false is possible
 							if inlineValue != "" {
 								b, err := strconv.ParseBool(inlineValue)
 								if err != nil {
-									return nil, fmt.Errorf("invalid boolean value for -%s: %v", shortcutChar, err)
+									return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid boolean value for -%s: %v", shortcutChar, err)
 								}
 								val.Field(info.fieldIdx).SetBool(b)
 							} else {
@@ -221,18 +267,18 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 									value = args[i+1]
 									i++
 								} else {
-									return nil, fmt.Errorf("flag -%s requires a value", shortcutChar)
+									return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s requires a value", shortcutChar)
 								}
 							}
 							if err := setScalarValue(val.Field(info.fieldIdx), value, info); err != nil {
-								return nil, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
+								return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
 							}
 						}
 						break
 					}
 				}
 				if !found {
-					return nil, fmt.Errorf("unknown flag %s", arg)
+					return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag %s", arg)
 				}
 				continue
 			}
@@ -245,14 +291,14 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 					value := inlineValue
 					if value == "" {
 						if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-							return nil, fmt.Errorf("flag -%s requires a value", shortPart)
+							return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s requires a value", shortPart)
 						}
 						nextArg := args[i+1]
 						i++ // Skip the next argument since we're using it as value
 						value = nextArg
 					}
 					if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
-						return nil, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
+						return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
 					}
 					continue
 				}
@@ -261,7 +307,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 					if inlineValue != "" {
 						b, err := strconv.ParseBool(inlineValue)
 						if err != nil {
-							return nil, fmt.Errorf("invalid boolean value for -%s: %v", shortPart, err)
+							return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid boolean value for -%s: %v", shortPart, err)
 						}
 						val.Field(info.fieldIdx).SetBool(b)
 					} else {
@@ -273,48 +319,23 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 				value := inlineValue
 				if value == "" {
 					if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-						return nil, fmt.Errorf("flag -%s requires a value", shortPart)
+						return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s requires a value", shortPart)
 					}
 					nextArg := args[i+1]
 					i++ // Skip the next argument since we're using it as value
 					value = nextArg
 				}
 				if err := setScalarValue(val.Field(info.fieldIdx), value, info); err != nil {
-					return nil, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
+					return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
 				}
 				continue
 			}
-			return nil, fmt.Errorf("unknown flag %s", arg)
+			return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag %s", arg)
 		}
-		positional = append(positional, arg)
+		// Not a flag: stop here; the caller decides what to do with args[i:].
+		return positional, i, requiredFlags, earlyNone, nil
 	}
-	if op.ArgMin == 0 && op.ArgMax == 0 && len(positional) > 0 {
-		return nil, fmt.Errorf("expected no arguments, see -Help")
-	}
-	if len(positional) < op.ArgMin {
-		return nil, fmt.Errorf("at least %d arguments are required, got %d", op.ArgMin, len(positional))
-	}
-	if len(positional) > op.ArgMax {
-		return nil, fmt.Errorf("at most %d arguments are accepted, got %d", op.ArgMax, len(positional))
-	}
-	if len(requiredFlags) > 0 {
-		fs := requiredFlags.Slice()
-		slices.Sort(fs)
-		var sb strings.Builder
-		sb.WriteString("required flag")
-		if len(fs) > 1 {
-			sb.WriteString("s")
-		}
-		sb.WriteString(" not set: ")
-		sb.WriteString("-")
-		sb.WriteString(fs[0])
-		for _, f := range fs[1:] {
-			sb.WriteString(", -")
-			sb.WriteString(f)
-		}
-		return nil, errors.New(sb.String())
-	}
-	return positional, nil
+	return nil, len(args), requiredFlags, earlyNone, nil
 }
 
 type scalarType int
@@ -346,8 +367,52 @@ type fieldInfo struct {
 	isBool     bool
 	isSlice    bool
 	isMap      bool
+	required   bool
 	scalarType scalarType
 	sliceType  sliceType
+}
+
+// buildFieldInfo analyzes the exported fields of the struct pointed to by
+// structPtr (which must be a non-nil pointer to a struct) and returns the
+// field info map, keyed by lower-case flag name.
+func buildFieldInfo(structPtr any) (map[string]*fieldInfo, error) {
+	val := reflect.ValueOf(structPtr).Elem()
+	typ := val.Type()
+	fieldInfoMap := make(map[string]*fieldInfo)
+	for i := 0; i < typ.NumField(); i++ {
+		fieldTyp := typ.Field(i)
+		fieldVal := val.Field(i)
+		if !fieldVal.CanSet() {
+			continue // Skip unexported fields
+		}
+		tag := fieldTyp.Tag.Get("clif")
+		isb := fieldTyp.Type.Kind() == reflect.Bool
+		info := &fieldInfo{
+			name:      strings.ToLower(fieldTyp.Name),
+			shortName: strings.ToLower(string(fieldTyp.Name[0])),
+			longName:  fieldTyp.Name,
+			fieldIdx:  i,
+			helpText:  tag,
+			isBool:    isb,
+		}
+		info.required = !isb && strings.Contains(tag, "required")
+		switch fieldTyp.Type.Kind() {
+		case reflect.Slice:
+			info.isSlice = true
+			elemKind := fieldTyp.Type.Elem().Kind()
+			info.sliceType = getSliceType(elemKind)
+		case reflect.Map:
+			if fieldTyp.Type.Key().Kind() == reflect.String && fieldTyp.Type.Elem().Kind() == reflect.String {
+				info.isMap = true
+			} else {
+				return nil, fmt.Errorf("unsupported map type for field %s: only map[string]string is supported", fieldTyp.Name)
+			}
+		default:
+			info.scalarType = getScalarType(fieldTyp.Type.Kind())
+		}
+		fieldInfoMap[info.name] = info
+	}
+	return fieldInfoMap, nil
 }
 
 func calculateShortcuts(fieldInfoMap map[string]*fieldInfo) (shortcuts map[rune]struct{}, flagToShortcut map[string]string) {

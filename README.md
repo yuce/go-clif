@@ -289,6 +289,191 @@ $ mycommand -KeyValue key1=value1 -KeyValue key2=value2
 # flags.KeyValue = map[string]string{"key1": "value1", "key2": "value2"}
 ```
 
+## Actions
+
+For programs that dispatch on a sub-command (e.g., `git commit`, `docker build`), the library provides action-based parsing in addition to the flat struct parsing described above. The library exposes two functions:
+
+```go
+func ParseActions[T any](v *T, opts ...Option) (action string, args []string, err error)
+func ParseActionsWithArgs[T any](v *T, globals any, args []string, opts ...Option) (action string, outArgs []string, err error)
+```
+
+- **`ParseActions`** parses `os.Args[1:]`.
+- **`ParseActionsWithArgs`** parses an explicit arguments slice and accepts an optional global-flags struct (`globals`). It is useful for testing. When there are no global flags, pass `nil`.
+
+**Parameters:**
+- `v`: A pointer to the *action struct* (see below).
+- `globals`: An optional non-nil pointer to a struct of global flags shared across all actions, or `nil` for none.
+- `args`: Command-line arguments to parse (only for `ParseActionsWithArgs`).
+- `opts`: The same functional options as described in [Options](#options).
+
+**Returns:**
+- The selected action name (never the empty string; if no action is given, the top-level help is printed and `ErrHelp` is returned).
+- Positional arguments remaining after the action's flags were consumed.
+- An error if parsing fails.
+
+### Action Struct
+
+The target struct holds one field per action. Every **exported** field must:
+
+1. Have an `action:"name,help"` tag. The name is the sub-command; the help text (after the comma) is shown in the top-level help screen. A field without an `action` tag is an error.
+2. Be a struct whose fields are parsed as that action's flags (using the same rules described in [Struct Field Mapping](#struct-field-mapping)).
+
+Action names are matched **exactly** (case-sensitive), cannot contain a comma or whitespace, and must not be the reserved name `help`. Duplicate action names are an error. Unexported fields in the action struct are skipped.
+
+```go
+type RunFlags struct {
+    Input  string
+    Output string
+}
+
+type InfoFlags struct {
+    Verbose bool
+}
+
+type ActionFlags struct {
+    Run  RunFlags  `action:"run,Runs the thing"`
+    Info InfoFlags `action:"info,Shows info about the thing"`
+}
+```
+
+### Parsing Semantics
+
+Parsing is a two-phase scan:
+
+- **Global flags** appear *before* the action word and populate the `globals` struct (if one was supplied). Without a globals struct, only the built-in `-Help`/`-Version` tokens are recognized before the action word; every other token is treated as the candidate action word.
+- The **first non-flag argument** names the selected action.
+- **Action flags** appear *after* the action word and populate that action's struct.
+
+An action is mandatory: if no action word is present, the top-level help is printed and `ErrHelp` is returned. An unknown action name also prints the top-level help and returns `ErrHelp`.
+
+```bash
+# Global flag, then action, then action flags
+$ myapp -Config app.toml run -Input in.txt --Output=out.txt
+
+# Action only
+$ myapp info -Verbose
+```
+
+### Built-in Flags and the Reserved `help` Action
+
+- `-Help`/`-h` before the action word prints the top-level help (the list of actions) and returns `ErrHelp`.
+- `-Version`/`-v` before the action word (only if `WithVersion` is set) prints the version and returns `ErrVersion`.
+- Inside action flags, `-Help`/`-h` prints that action's per-action help. The built-in `-Version` is **not** recognized inside action flags, so `-v` is free to be a shortcut there.
+- The reserved action name `help` behaves like the built-in help flag: `prog help` shows the top-level help, and `prog help <action>` shows that action's help. Everything after the target word is ignored.
+
+```bash
+$ myapp help          # top-level help (list of actions)
+$ myapp help run      # per-action help for "run"
+$ myapp run -Help     # per-action help for "run"
+```
+
+### Global Flags and Required Flags
+
+Global flags support the same field mapping, shortcuts, and `clif` tag conventions as action flags. Shortcuts are computed **independently** per struct, so a global flag and an action flag that share a first letter each get their own shortcut.
+
+Required flags (via the `"required"` keyword in the `clif` tag) work for both globals and action flags. Global required flags are enforced before any help screen rendered from the action phase, so a misconfiguration surfaces consistently even when the user asks for help:
+
+```go
+type GlobalFlags struct {
+    Token string `clif:"required auth token"`
+}
+```
+
+### End of Flags (`--`)
+
+The special argument `--` signals the end of flags in both phases:
+
+- A `--` **before** the action word forces the next token to be the action word even if it starts with a dash. Everything after the action word is then passed verbatim as positional input (no flag interpretation).
+- A `--` **inside** action flags ends flag parsing; everything after it is treated as positional arguments.
+
+```bash
+# -- before the action word: "-Input" is positional, not a flag
+$ myapp -- run -Input raw
+# action = "run", remainingArgs = ["-Input", "raw"], Run.Input stays empty
+```
+
+### Positional Arguments
+
+Positional arguments are those following the action's flags (or the `--` separator). They follow the same rules described in [Positional Arguments](#positional-arguments): if neither `WithArgMin` nor `WithArgMax` is set and positional args exist, it's an error (`"expected no arguments"`); otherwise the min/max limits apply to the action's positional args.
+
+### Help Output
+
+The top-level help lists all actions (sorted by name) with their help text:
+
+```text
+myapp ACTION [options]
+
+Actions:
+    help
+        Shows this help screen and exits
+    info
+        Shows info about the thing
+    run
+        Runs the thing
+```
+
+Each action's help screen shows its usage line, option table (with shortcuts), and — when applicable — a "Positional arguments:" block:
+
+```text
+myapp run [options] [file...]
+
+Options:
+	--Help/-h
+		Prints the help, and exits.
+	--Input/-i (string)
+	--Output/-o (string)
+
+Positional arguments:
+    file...
+```
+
+### Usage Example
+
+```go
+package main
+
+import (
+    "fmt"
+    "os"
+
+    "codeberg.org/yuce/go-clif"
+)
+
+type RunFlags struct {
+    Input  string
+    Output string
+}
+
+type InfoFlags struct {
+    Verbose bool
+}
+
+type ActionFlags struct {
+    Run  RunFlags  `action:"run,Runs the thing"`
+    Info InfoFlags `action:"info,Shows info about the thing"`
+}
+
+func main() {
+    var flags ActionFlags
+    action, args, err := clif.ParseActions(&flags, clif.WithProg("myapp"))
+    if err != nil {
+        if !clif.IsEarlyExit(err) {
+            panic(err)
+        }
+        os.Exit(0) // help/version already printed
+    }
+    switch action {
+    case "run":
+        fmt.Println("run", flags.Run, args)
+    case "info":
+        fmt.Println("info", flags.Info)
+    default:
+        panic(fmt.Errorf("invalid action: %s", action))
+    }
+}
+```
+
 ## License
 
 Apache 2.0
