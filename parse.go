@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"reflect"
 	"slices"
@@ -482,13 +483,13 @@ func setScalarValue(fieldVal reflect.Value, value string, info *fieldInfo) error
 	case scalarString:
 		fieldVal.SetString(value)
 	case scalarInt:
-		i, err := strconv.ParseInt(value, 10, 64)
+		i, err := parseTickleInt(value)
 		if err != nil {
 			return fmt.Errorf("invalid integer: %v", err)
 		}
 		fieldVal.SetInt(i)
 	case scalarUint:
-		u, err := strconv.ParseUint(value, 10, 64)
+		u, err := parseTickleUint(value)
 		if err != nil {
 			return fmt.Errorf("invalid unsigned integer: %v", err)
 		}
@@ -518,13 +519,13 @@ func appendSliceValue(fieldVal reflect.Value, value string, info *fieldInfo) err
 	case sliceString:
 		newElem = reflect.ValueOf(value).Convert(elemType)
 	case sliceInt:
-		i, err := strconv.ParseInt(value, 10, 64)
+		i, err := parseTickleInt(value)
 		if err != nil {
 			return fmt.Errorf("invalid integer: %v", err)
 		}
 		newElem = reflect.ValueOf(int(i)).Convert(elemType)
 	case sliceUint:
-		u, err := strconv.ParseUint(value, 10, 64)
+		u, err := parseTickleUint(value)
 		if err != nil {
 			return fmt.Errorf("unsigned integer: %v", err)
 		}
@@ -565,6 +566,145 @@ func setMapValue(fieldVal reflect.Value, value string) error {
 
 func setFieldBool(fieldVal reflect.Value) {
 	fieldVal.SetBool(true)
+}
+
+// tickleBasePrefixes maps Tickle base prefixes to their radix.
+var tickleBasePrefixes = []struct {
+	prefix string
+	radix  int
+}{
+	{"0x", 16},
+	{"0o", 8},
+	{"0d", 10},
+}
+
+// tickleSuffixes lists Tickle number suffixes with their multipliers, sorted
+// by suffix length (longest first) to avoid ambiguous matches.
+var tickleSuffixes = []struct {
+	suffix     string
+	multiplier uint64
+}{
+	{"kb", 1 << 10},
+	{"mb", 1 << 20},
+	{"gb", 1 << 30},
+	{"tb", 1 << 40},
+	{"pb", 1 << 50},
+	{"eb", 1 << 60},
+	{"ns", 1},
+	{"us", 1_000},
+	{"ms", 1_000_000},
+	{"s", 1_000_000_000},
+	{"m", 60_000_000_000},
+	{"h", 3_600_000_000_000},
+}
+
+// parseTickleInt parses a Tickle-style integer value and returns it as int64.
+// Supported formats:
+//   - Plain signed decimal: "42", "-17", "+3"
+//   - Hexadecimal (unsigned): "0xff"
+//   - Octal (unsigned): "0o77"
+//   - Explicit decimal (unsigned): "0d42"
+//   - Size suffixes (unsigned): "1kb", "512mb", etc.
+//   - Time suffixes (unsigned): "100ms", "30s", etc.
+func parseTickleInt(value string) (int64, error) {
+	if strings.HasPrefix(value, "-") {
+		digits := value[1:]
+		if digits == "" {
+			return 0, fmt.Errorf("missing digits after '-' in %q", value)
+		}
+		for _, c := range digits {
+			if c < '0' || c > '9' {
+				return 0, fmt.Errorf("invalid signed integer: %q", value)
+			}
+		}
+		n, err := strconv.ParseInt(digits, 10, 64)
+		if err != nil {
+			return 0, err
+		}
+		return -n, nil
+	}
+	u, err := parseTickleUnsigned(value)
+	if err != nil {
+		return 0, err
+	}
+	if u > math.MaxInt64 {
+		return 0, fmt.Errorf("value out of range: %s", value)
+	}
+	return int64(u), nil
+}
+
+// parseTickleUint parses a Tickle-style unsigned integer value and returns it
+// as uint64. Negative values are rejected.
+func parseTickleUint(value string) (uint64, error) {
+	if strings.HasPrefix(value, "-") {
+		return 0, fmt.Errorf("negative value not allowed: %q", value)
+	}
+	return parseTickleUnsigned(value)
+}
+
+// parseTickleUnsigned parses a non-negative Tickle-style number (with optional
+// base prefix and/or suffix) and returns it as uint64.
+func parseTickleUnsigned(value string) (uint64, error) {
+	value = strings.TrimPrefix(value, "+")
+	if value == "" {
+		return 0, errors.New("empty value")
+	}
+
+	radix := 10
+	multiplier := uint64(1)
+
+	for _, bp := range tickleBasePrefixes {
+		if strings.HasPrefix(value, bp.prefix) {
+			radix = bp.radix
+			value = value[len(bp.prefix):]
+			break
+		}
+	}
+
+	for _, ts := range tickleSuffixes {
+		if strings.HasSuffix(value, ts.suffix) {
+			multiplier = ts.multiplier
+			value = value[:len(value)-len(ts.suffix)]
+			break
+		}
+	}
+
+	if value == "" {
+		return 0, errors.New("missing digits")
+	}
+
+	for _, c := range value {
+		if !isDigitForRadix(c, radix) {
+			return 0, fmt.Errorf("invalid digit %q in %q", c, value)
+		}
+	}
+
+	n, err := strconv.ParseUint(value, radix, 64)
+	if err != nil {
+		return 0, err
+	}
+
+	if multiplier > 1 && n > math.MaxUint64/multiplier {
+		return 0, fmt.Errorf("value out of range: %s", value)
+	}
+
+	return n * multiplier, nil
+}
+
+// isDigitForRadix reports whether c is a valid digit in the given radix.
+func isDigitForRadix(c rune, radix int) bool {
+	if c >= '0' && c < '0'+rune(radix) {
+		return true
+	}
+	if radix > 10 {
+		if c >= 'a' && c < 'a'+rune(radix-10) {
+			return true
+		}
+		if c >= 'A' && c < 'A'+rune(radix-10) {
+			return true
+		}
+	}
+	return false
 }
 
 func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldInfo, shortcuts map[string]string, opts options) {
