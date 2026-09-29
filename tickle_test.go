@@ -449,9 +449,9 @@ func TestTickleSuffixDisambiguation(t *testing.T) {
 		input string
 		want  int64
 	}{
-		{"1ms", 1_000_000},        // 1 millisecond = 1,000,000 ns
-		{"1m", 60_000_000_000},    // 1 minute = 60,000,000,000 ns
-		{"5mb", 5 << 20},          // 5 megabytes (not 5 minutes)
+		{"1ms", 1_000_000},         // 1 millisecond = 1,000,000 ns
+		{"1m", 60_000_000_000},     // 1 minute = 60,000,000,000 ns
+		{"5mb", 5 << 20},           // 5 megabytes (not 5 minutes)
 		{"5m", 5 * 60_000_000_000}, // 5 minutes
 	} {
 		t.Run(tc.input, func(t *testing.T) {

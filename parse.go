@@ -148,7 +148,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 ) (positional []string, nextIdx int, requiredFlags types.Set[string], early earlyResult, err error) {
 	requiredFlags = types.NewSet[string]()
 	for _, info := range fieldInfoMap {
-		if info.required && val.Field(info.fieldIdx).IsZero() {
+		if info.required && info.fieldValue(val).IsZero() {
 			requiredFlags.Add(info.longName)
 		}
 	}
@@ -177,7 +177,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 					return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag --%s", flagName)
 				}
 				requiredFlags.Remove(info.longName)
-				if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
+				if err := setFieldFromValue(info.fieldValue(val), value, info); err != nil {
 					return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for --%s: %v", flagName, err)
 				}
 				continue
@@ -190,7 +190,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 			requiredFlags.Remove(info.longName)
 			if info.isSlice || info.isBool {
 				if info.isBool {
-					setFieldBool(val.Field(info.fieldIdx))
+					setFieldBool(info.fieldValue(val))
 				}
 				continue
 			}
@@ -200,7 +200,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 			}
 			nextArg := args[i+1]
 			i++ // Skip the next argument since we're using it as value
-			if err := setFieldFromValue(val.Field(info.fieldIdx), nextArg, info); err != nil {
+			if err := setFieldFromValue(info.fieldValue(val), nextArg, info); err != nil {
 				return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", flagName, err)
 			}
 			continue
@@ -247,7 +247,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 									return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s requires a value", shortcutChar)
 								}
 							}
-							if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
+							if err := setFieldFromValue(info.fieldValue(val), value, info); err != nil {
 								return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
 							}
 						} else if info.isBool {
@@ -257,9 +257,9 @@ func scanFlags(val reflect.Value, args []string, start int,
 								if err != nil {
 									return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid boolean value for -%s: %v", shortcutChar, err)
 								}
-								val.Field(info.fieldIdx).SetBool(b)
+								info.fieldValue(val).SetBool(b)
 							} else {
-								setFieldBool(val.Field(info.fieldIdx))
+								setFieldBool(info.fieldValue(val))
 							}
 						} else {
 							value := inlineValue
@@ -271,7 +271,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 									return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s requires a value", shortcutChar)
 								}
 							}
-							if err := setScalarValue(val.Field(info.fieldIdx), value, info); err != nil {
+							if err := setScalarValue(info.fieldValue(val), value, info); err != nil {
 								return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", shortcutChar, err)
 							}
 						}
@@ -298,7 +298,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 						i++ // Skip the next argument since we're using it as value
 						value = nextArg
 					}
-					if err := setFieldFromValue(val.Field(info.fieldIdx), value, info); err != nil {
+					if err := setFieldFromValue(info.fieldValue(val), value, info); err != nil {
 						return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
 					}
 					continue
@@ -310,9 +310,9 @@ func scanFlags(val reflect.Value, args []string, start int,
 						if err != nil {
 							return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid boolean value for -%s: %v", shortPart, err)
 						}
-						val.Field(info.fieldIdx).SetBool(b)
+						info.fieldValue(val).SetBool(b)
 					} else {
-						setFieldBool(val.Field(info.fieldIdx))
+						setFieldBool(info.fieldValue(val))
 					}
 					continue
 				}
@@ -326,7 +326,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 					i++ // Skip the next argument since we're using it as value
 					value = nextArg
 				}
-				if err := setScalarValue(val.Field(info.fieldIdx), value, info); err != nil {
+				if err := setScalarValue(info.fieldValue(val), value, info); err != nil {
 					return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", shortPart, err)
 				}
 				continue
@@ -364,6 +364,7 @@ type fieldInfo struct {
 	shortName  string
 	longName   string
 	fieldIdx   int
+	index      []int // path for reflect.Value.FieldByIndex; equals []int{fieldIdx} for top-level fields
 	helpText   string
 	isBool     bool
 	isSlice    bool
@@ -373,18 +374,48 @@ type fieldInfo struct {
 	sliceType  sliceType
 }
 
+// fieldValue returns the settable reflect.Value that this field info points to,
+// resolving any embedded-struct path relative to root (the flag struct value).
+func (info *fieldInfo) fieldValue(root reflect.Value) reflect.Value {
+	return root.FieldByIndex(info.index)
+}
+
 // buildFieldInfo analyzes the exported fields of the struct pointed to by
 // structPtr (which must be a non-nil pointer to a struct) and returns the
 // field info map, keyed by lower-case flag name.
+//
+// Embedded (anonymous) struct fields are flattened: instead of creating a flag
+// for the struct itself, flags are created for each of its exported fields, as
+// if those fields were declared directly in the outer struct. This flattening
+// is applied recursively. A named (non-embedded) struct field is not flattened;
+// only anonymous struct fields are.
 func buildFieldInfo(structPtr any) (map[string]*fieldInfo, error) {
 	val := reflect.ValueOf(structPtr).Elem()
-	typ := val.Type()
 	fieldInfoMap := make(map[string]*fieldInfo)
+	if err := collectFields(val.Type(), val, nil, fieldInfoMap); err != nil {
+		return nil, err
+	}
+	return fieldInfoMap, nil
+}
+
+// collectFields walks the fields of the struct type typ (with value val, kept
+// for CanSet checks) appending an entry to dst for every settable leaf field.
+// prefix is the index path from the root struct to typ's first field. Anonymous
+// struct fields recurse with their own index appended; all other fields become
+// leaf entries whose index is the full path.
+func collectFields(typ reflect.Type, val reflect.Value, prefix []int, dst map[string]*fieldInfo) error {
 	for i := 0; i < typ.NumField(); i++ {
 		fieldTyp := typ.Field(i)
 		fieldVal := val.Field(i)
 		if !fieldVal.CanSet() {
 			continue // Skip unexported fields
+		}
+		index := append(append([]int{}, prefix...), i)
+		if fieldTyp.Anonymous && fieldTyp.Type.Kind() == reflect.Struct {
+			if err := collectFields(fieldTyp.Type, fieldVal, index, dst); err != nil {
+				return err
+			}
+			continue
 		}
 		tag := fieldTyp.Tag.Get("clif")
 		isb := fieldTyp.Type.Kind() == reflect.Bool
@@ -393,6 +424,7 @@ func buildFieldInfo(structPtr any) (map[string]*fieldInfo, error) {
 			shortName: strings.ToLower(string(fieldTyp.Name[0])),
 			longName:  fieldTyp.Name,
 			fieldIdx:  i,
+			index:     index,
 			helpText:  tag,
 			isBool:    isb,
 		}
@@ -406,14 +438,14 @@ func buildFieldInfo(structPtr any) (map[string]*fieldInfo, error) {
 			if fieldTyp.Type.Key().Kind() == reflect.String && fieldTyp.Type.Elem().Kind() == reflect.String {
 				info.isMap = true
 			} else {
-				return nil, fmt.Errorf("unsupported map type for field %s: only map[string]string is supported", fieldTyp.Name)
+				return fmt.Errorf("unsupported map type for field %s: only map[string]string is supported", fieldTyp.Name)
 			}
 		default:
 			info.scalarType = getScalarType(fieldTyp.Type.Kind())
 		}
-		fieldInfoMap[info.name] = info
+		dst[info.name] = info
 	}
-	return fieldInfoMap, nil
+	return nil
 }
 
 func calculateShortcuts(fieldInfoMap map[string]*fieldInfo) (shortcuts map[rune]struct{}, flagToShortcut map[string]string) {

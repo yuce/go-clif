@@ -616,7 +616,7 @@ func TestHelpSliceTypes(t *testing.T) {
 	for _, c := range checks {
 		// Find the line containing the flag and check it has the right type
 		found := false
-		for _, line := range strings.Split(output, "\n") {
+		for line := range strings.SplitSeq(output, "\n") {
 			if strings.Contains(line, c.flag) && strings.Contains(line, "(can be repeated)") {
 				found = true
 				if !strings.Contains(line, "("+c.typ+")") {

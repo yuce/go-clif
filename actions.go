@@ -332,7 +332,7 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 // without a globals struct no other flag can be valid there. Unknown action
 // names then surface as the top-level help screen.
 func scanForActionWord(args []string, checkVersion bool) (nextIdx int, early earlyResult, err error) {
-	for i := 0; i < len(args); i++ {
+	for i := range args {
 		arg := args[i]
 		if arg == "--" {
 			return i, earlyNone, nil

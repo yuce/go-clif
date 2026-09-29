@@ -70,6 +70,31 @@ Each **exported** field in the target struct corresponds to a command-line flag.
 #### Map Types
 - `map[string]string` — each flag occurrence expects a `key=value` argument. The flag can be repeated to add multiple entries. If the same key is used multiple times, the last value wins.
 
+### Embedded Structs
+
+An **embedded** (anonymous) struct field is flattened: instead of creating a single flag for the struct itself, a flag is created for each of its exported fields, as if those fields were declared directly in the outer struct. Flattening is applied recursively through any number of embedded levels. Only anonymous struct fields are flattened — a *named* struct-typed field is not turned into flags.
+
+```go
+type InnerFlags struct {
+    Abra string
+    Cada int
+}
+
+type OuterFlags struct {
+    InnerFlags // embedded
+    Bra string
+}
+
+var flags OuterFlags
+// prog -Abra value1 -Cada 3 -Bra 5
+// flags.Abra == "value1"
+// flags.Cada == 3
+// flags.Bra == 5
+// flags.InnerFlags == InnerFlags{Abra: "value1", Cada: 3}
+```
+
+Embedded fields participate fully in flag behavior: shortcuts are computed across embedded and outer fields together (so an embedded field and an outer field that share a first letter make both shortcuts ambiguous), required-flag detection works on embedded fields, and they appear in the generated help output. This applies to action structs and global-flag structs too.
+
 ### Flag Syntax
 
 Flags can be specified in multiple ways:
