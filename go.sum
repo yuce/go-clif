@@ -2,3 +2,5 @@ github.com/yuce/go-utils v0.1.0 h1:hD+6q/T93OLFqgtouA9nme19+7Psyrj/GtRxZ0QCLPY=
 github.com/yuce/go-utils v0.1.0/go.mod h1:D3yJRTtwa/EPstPZciAVBdvvAPKaZoXw1whAvWGdX8w=
 github.com/yuce/go-utils v0.2.2 h1:2ctkajmweFBfP8MvPNU+YqQCBHOyGfOXedjGG5kEuKw=
 github.com/yuce/go-utils v0.2.2/go.mod h1:D3yJRTtwa/EPstPZciAVBdvvAPKaZoXw1whAvWGdX8w=
+github.com/yuce/go-utils v0.2.6 h1:cev8f8pHJGwFFhx6fFRDyAH76ImkzkENVP9+aP2bTR8=
+github.com/yuce/go-utils v0.2.6/go.mod h1:1Kc/MNVGb7rZptscURk1GT0xvY2jbAAxTmLXXZyyD4k=

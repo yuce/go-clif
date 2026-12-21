@@ -1,5 +1,5 @@
-module codeberg.org/yuce/go-clif
+module github.com/yuce/go-clif
 
 go 1.27
 
-require github.com/yuce/go-utils v0.2.2
+require github.com/yuce/go-utils v0.2.6

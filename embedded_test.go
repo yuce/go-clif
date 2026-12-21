@@ -9,7 +9,7 @@ import (
 
 	"github.com/yuce/go-utils/assert"
 
-	"codeberg.org/yuce/go-clif"
+	"github.com/yuce/go-clif"
 )
 
 type EmbInnerFlags struct {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"codeberg.org/yuce/go-clif"
+	"github.com/yuce/go-clif"
 )
 
 func TestTickleIntDecimal(t *testing.T) {

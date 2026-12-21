@@ -215,7 +215,7 @@ package main
 import (
     "fmt"
 
-    "codeberg.org/yuce/go-clif"
+    "github.com/yuce/go-clif"
 )
 
 type Flags struct {
@@ -285,7 +285,7 @@ package main
 import (
     "fmt"
 
-    "codeberg.org/yuce/go-clif"
+    "github.com/yuce/go-clif"
 )
 
 type Flags struct {
@@ -462,7 +462,7 @@ import (
     "fmt"
     "os"
 
-    "codeberg.org/yuce/go-clif"
+    "github.com/yuce/go-clif"
 )
 
 type RunFlags struct {

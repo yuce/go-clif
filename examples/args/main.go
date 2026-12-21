@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"codeberg.org/yuce/go-clif"
+	"github.com/yuce/go-clif"
 )
 
 type Flags struct {

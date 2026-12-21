@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"codeberg.org/yuce/go-clif"
+	"github.com/yuce/go-clif"
 )
 
 type RunFlags struct {
