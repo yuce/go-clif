@@ -180,6 +180,11 @@ func checkFlagConflicts(fieldInfoMap map[string]*fieldInfo, op *options) error {
 			return fmt.Errorf("field name 'Version' conflicts with built-in -Version flag")
 		}
 	}
+	if op.BashCompletion != "" {
+		if info, exists := fieldInfoMap[strings.ToLower(op.BashCompletion)]; exists {
+			return fmt.Errorf("field name '%s' conflicts with built-in -%s flag", info.longName, op.BashCompletion)
+		}
+	}
 	return nil
 }
 
@@ -197,7 +202,7 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 	early := earlyNone
 	if len(args) > 0 {
 		if as.hasGlobal {
-			pos, idx, req, e, err := scanFlags(as.globalVal, args, 0, as.globalMap, as.globalSC, as.globalFS, checkVersion, "")
+			pos, idx, req, e, err := scanFlags(as.globalVal, args, 0, as.globalMap, as.globalSC, as.globalFS, checkVersion, op.BashCompletion)
 			if err != nil {
 				return "", nil, err
 			}
@@ -207,7 +212,7 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 			// of it may be consumed as a global positional argument.
 			leaked = pos
 		} else {
-			idx, e, err := scanForActionWord(args, checkVersion)
+			idx, e, err := scanForActionWord(args, checkVersion, op.BashCompletion)
 			if err != nil {
 				return "", nil, err
 			}
@@ -221,6 +226,16 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 	case earlyVersion:
 		fmt.Fprintln(op.Writer, op.Version)
 		return "", nil, ErrVersion
+	case earlyBashCompletion:
+		script, err := buildActionsBashCompletionScript(as, *op)
+		if err != nil {
+			return "", nil, err
+		}
+		fmt.Fprint(op.Writer, script)
+		return "", nil, ErrBashCompletionRequested
+	case earlyHelpWithCompletion:
+		printCompletionHelp(op.Writer, os.Args[0], *op)
+		return "", nil, ErrHelp
 	}
 	if len(leaked) > 0 {
 		// The global scan stopped at a non-flag token and consumed the rest of
@@ -287,12 +302,23 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 		// following the action word is passed to the action verbatim.
 		actPositional = append(actPositional, rest...)
 	} else {
-		pos, idx, req, e, err := scanFlags(actVal, rest, 0, ai.fieldInfoMap, ai.shortcuts, ai.flagToShortcuts, false, "")
+		pos, idx, req, e, err := scanFlags(actVal, rest, 0, ai.fieldInfoMap, ai.shortcuts, ai.flagToShortcuts, false, op.BashCompletion)
 		if err != nil {
 			return "", nil, err
 		}
-		if e == earlyHelp {
+		switch e {
+		case earlyHelp:
 			as.printActionHelp(ai, op)
+			return ai.name, nil, ErrHelp
+		case earlyBashCompletion:
+			script, err := buildActionsBashCompletionScript(as, *op)
+			if err != nil {
+				return "", nil, err
+			}
+			fmt.Fprint(op.Writer, script)
+			return ai.name, nil, ErrBashCompletionRequested
+		case earlyHelpWithCompletion:
+			printCompletionHelp(op.Writer, os.Args[0], *op)
 			return ai.name, nil, ErrHelp
 		}
 		// earlyVersion cannot happen here: built-in -Version is not recognized
@@ -326,15 +352,23 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 }
 
 // scanForActionWord scans args without a target struct, purely to find the
-// first non-flag token (the action word). Only the built-in -Help/-h and
-// -Version/-v tokens are treated as flags (version only when WithVersion was
-// set); every other dash-prefixed token is taken as the action word, since
+// first non-flag token (the action word). Only the built-in -Help/-h,
+// -Version/-v (version only when WithVersion was set) and the built-in Bash
+// completion flag (when enabled via WithBashCompletion) tokens are treated as
+// flags; every other dash-prefixed token is taken as the action word, since
 // without a globals struct no other flag can be valid there. Unknown action
 // names then surface as the top-level help screen.
-func scanForActionWord(args []string, checkVersion bool) (nextIdx int, early earlyResult, err error) {
+func scanForActionWord(args []string, checkVersion bool, bashCompletionFlag string) (nextIdx int, early earlyResult, err error) {
+	// sawHelp records whether the built-in -Help flag has been seen yet, so
+	// that -Help together with the completion flag yields the completion
+	// activation help instead of the regular help.
+	sawHelp := false
 	for i := range args {
 		arg := args[i]
 		if arg == "--" {
+			if sawHelp {
+				return i, earlyHelp, nil
+			}
 			return i, earlyNone, nil
 		}
 		if strings.HasPrefix(arg, "-") && len(arg) > 1 && arg[1] != '-' {
@@ -343,14 +377,24 @@ func scanForActionWord(args []string, checkVersion bool) (nextIdx int, early ear
 				shortPart = shortPart[:idx]
 			}
 			if strings.EqualFold(shortPart, "help") || shortPart == "h" {
-				return i, earlyHelp, nil
+				sawHelp = true
+				continue
 			}
 			if checkVersion && (strings.EqualFold(shortPart, "version") || shortPart == "v") {
 				return i, earlyVersion, nil
 			}
+			if bashCompletionFlag != "" && strings.EqualFold(shortPart, bashCompletionFlag) {
+				if sawHelp || helpRequestedLater(args[i+1:]) {
+					return i, earlyHelpWithCompletion, nil
+				}
+				return i, earlyBashCompletion, nil
+			}
 			return i, earlyNone, nil
 		}
 		return i, earlyNone, nil
+	}
+	if sawHelp {
+		return len(args), earlyHelp, nil
 	}
 	return len(args), earlyNone, nil
 }

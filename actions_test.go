@@ -861,3 +861,109 @@ func TestActionsExactCaseMatching(t *testing.T) {
 		t.Errorf("Expected ErrHelp for wrong-case action name, got %v", err)
 	}
 }
+func TestActionsBashCompletion(t *testing.T) {
+	t.Run("completion flag before the action word prints the script", func(t *testing.T) {
+		var flags actActionFlags
+		buf := &bytes.Buffer{}
+		action, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"-Completion"},
+			clif.WithProg("myapp"), clif.WithWriter(buf), clif.WithBashCompletion("Completion"))
+		if !errors.Is(err, clif.ErrBashCompletionRequested) {
+			t.Fatalf("expected ErrBashCompletionRequested, got: %v", err)
+		}
+		if action != "" {
+			t.Errorf("expected empty action, got %q", action)
+		}
+		if !clif.IsEarlyExit(err) {
+			t.Error("expected IsEarlyExit to be true")
+		}
+		output := buf.String()
+		for _, want := range []string{
+			"# bash completion for myapp",
+			"_myapp_completions()",
+			"help", // reserved action
+			"run", "info",
+			"-Help", "-Completion",
+			"-Input", "-Output", // flags of the run action
+			"-Verbose", // flag of the info action
+		} {
+			if !strings.Contains(output, want) {
+				t.Errorf("expected %q in completion script, got: %q", want, output)
+			}
+		}
+	})
+
+	t.Run("completion flag after the action word prints the script", func(t *testing.T) {
+		var flags actActionFlags
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"run", "-Completion"},
+			clif.WithProg("myapp"), clif.WithWriter(buf), clif.WithBashCompletion("Completion"))
+		if !errors.Is(err, clif.ErrBashCompletionRequested) {
+			t.Fatalf("expected ErrBashCompletionRequested, got: %v", err)
+		}
+		if !strings.Contains(buf.String(), "_myapp_completions()") {
+			t.Errorf("expected completion script, got: %q", buf.String())
+		}
+	})
+
+	t.Run("completion flag with help prints activation help", func(t *testing.T) {
+		var flags actActionFlags
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"-Help", "-Completion"},
+			clif.WithProg("myapp"), clif.WithWriter(buf), clif.WithBashCompletion("Completion"))
+		if !errors.Is(err, clif.ErrHelp) {
+			t.Fatalf("expected ErrHelp, got: %v", err)
+		}
+		output := buf.String()
+		if !strings.Contains(output, "Bash completion for myapp") {
+			t.Errorf("expected completion activation help, got: %q", output)
+		}
+		if !strings.Contains(output, `eval "$(myapp -Completion)"`) {
+			t.Errorf("expected eval activation line, got: %q", output)
+		}
+		if strings.Contains(output, "_myapp_completions()") {
+			t.Errorf("did not expect the completion script, got: %q", output)
+		}
+	})
+
+	t.Run("completion flag inert without WithBashCompletion", func(t *testing.T) {
+		var flags actActionFlags
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"-Completion"},
+			clif.WithProg("myapp"), clif.WithWriter(&bytes.Buffer{}))
+		if errors.Is(err, clif.ErrBashCompletionRequested) {
+			t.Fatal("expected unknown action, got ErrBashCompletionRequested")
+		}
+		if !errors.Is(err, clif.ErrHelp) {
+			t.Errorf("expected ErrHelp (unknown action), got: %v", err)
+		}
+	})
+
+	t.Run("global flags struct recognizes completion flag", func(t *testing.T) {
+		var flags actActionFlags
+		var globals struct {
+			Config string
+		}
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, &globals, []string{"-Completion"},
+			clif.WithProg("myapp"), clif.WithWriter(buf), clif.WithBashCompletion("Completion"))
+		if !errors.Is(err, clif.ErrBashCompletionRequested) {
+			t.Fatalf("expected ErrBashCompletionRequested, got: %v", err)
+		}
+		if !strings.Contains(buf.String(), "-Config") {
+			t.Errorf("expected global flag -Config in completion script, got: %q", buf.String())
+		}
+	})
+
+	t.Run("conflicting field name is rejected", func(t *testing.T) {
+		type ConflictingActionFlags struct {
+			Run struct {
+				Completion string
+			} `action:"run"`
+		}
+		var flags ConflictingActionFlags
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"run"},
+			clif.WithBashCompletion("Completion"))
+		if err == nil || !strings.Contains(err.Error(), "conflicts") {
+			t.Errorf("expected conflict error, got: %v", err)
+		}
+	})
+}

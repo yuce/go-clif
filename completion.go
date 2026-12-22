@@ -139,3 +139,85 @@ func bashSafeName(name string) string {
 	}
 	return name
 }
+
+// buildActionsBashCompletionScript builds the completion script for an action
+// program. It completes the built-in flags, every action name, the reserved
+// "help" action, and every flag of every action. When positional arguments are
+// allowed (WithArgMin/WithArgMax), flags are only completed while the current
+// word starts with a dash, so the shell falls back to its default completion
+// for positional arguments.
+func buildActionsBashCompletionScript(as *actionStruct, op options) (string, error) {
+	words := make([]string, 0, len(as.actions)+1)
+	words = append(words, reservedAction)
+	for _, ai := range as.actions {
+		words = append(words, ai.name)
+	}
+	// flags collects the built-in flags (Help, Version when configured, the
+	// Bash completion flag itself) and every flag of every action.
+	var flags []string
+	n := 3
+	for _, ai := range as.actions {
+		n += len(ai.fieldInfoMap)
+	}
+	if as.hasGlobal {
+		n += len(as.globalMap)
+	}
+	flags = make([]string, 0, n)
+	flags = append(flags, "-Help")
+	if op.Version != "" {
+		flags = append(flags, "-Version")
+	}
+	if op.BashCompletion != "" {
+		flags = append(flags, "-"+op.BashCompletion)
+	}
+	for _, ai := range as.actions {
+		for _, info := range ai.fieldInfoMap {
+			flags = append(flags, "-"+info.longName)
+		}
+	}
+	if as.hasGlobal {
+		for _, info := range as.globalMap {
+			flags = append(flags, "-"+info.longName)
+		}
+	}
+	slices.Sort(flags)
+	// Deduplicate: the same flag name may be shared by several actions.
+	flags = slices.Compact(flags)
+	wordList := strings.Join(flags, " ")
+
+	prog := op.Prog
+	if prog == "" {
+		prog = filepath.Base(os.Args[0])
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "# bash completion for %s\n", prog)
+	fmt.Fprintf(&sb, "_%s_completions() {\n", bashSafeName(prog))
+	sb.WriteString("    local cur\n")
+	sb.WriteString("    cur=\"${COMP_WORDS[COMP_CWORD]}\"\n")
+	if op.ArgMax > 0 {
+		// The program accepts positional arguments. Only complete
+		// flags while the current word starts with a dash, so the
+		// shell falls back to its default completion for positional
+		// arguments.
+		sb.WriteString("    if [[ \"$cur\" == -* ]]; then\n")
+		fmt.Fprintf(&sb, "        COMPREPLY=($(compgen -W \"%s\" -- \"$cur\"))\n", wordList)
+		sb.WriteString("    else\n")
+		sb.WriteString("        COMPREPLY=()\n")
+		sb.WriteString("    fi\n")
+	} else {
+		// Without positional arguments, complete the action names (and the
+		// reserved "help" action) right after the program name; once the
+		// action word is in place, complete its flags. A first word that
+		// already starts with a dash completes flags.
+		fmt.Fprintf(&sb, "    if [[ $COMP_CWORD -eq 1 && \"$cur\" != -* ]]; then\n")
+		fmt.Fprintf(&sb, "        COMPREPLY=($(compgen -W \"%s\" -- \"$cur\"))\n", strings.Join(words, " "))
+		sb.WriteString("    elif [[ \"$cur\" == -* ]]; then\n")
+		fmt.Fprintf(&sb, "        COMPREPLY=($(compgen -W \"%s\" -- \"$cur\"))\n", wordList)
+		sb.WriteString("    else\n")
+		sb.WriteString("        COMPREPLY=()\n")
+		sb.WriteString("    fi\n")
+	}
+	sb.WriteString("}\n")
+	fmt.Fprintf(&sb, "complete -F _%s_completions %s\n", bashSafeName(prog), prog)
+	return sb.String(), nil
+}

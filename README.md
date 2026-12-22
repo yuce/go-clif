@@ -383,6 +383,7 @@ $ myapp info -Verbose
 
 - `-Help`/`-h` before the action word prints the top-level help (the list of actions) and returns `ErrHelp`.
 - `-Version`/`-v` before the action word (only if `WithVersion` is set) prints the version and returns `ErrVersion`.
+- The Bash completion flag (only if `WithBashCompletion(flagName)` is set) prints the completion script and returns `ErrBashCompletionRequested`, both before and after the action word. See [Completion for Actions](#completion-for-actions).
 - Inside action flags, `-Help`/`-h` prints that action's per-action help. The built-in `-Version` is **not** recognized inside action flags, so `-v` is free to be a shortcut there.
 - The reserved action name `help` behaves like the built-in help flag: `prog help` shows the top-level help, and `prog help <action>` shows that action's help. Everything after the target word is ignored.
 
@@ -517,6 +518,16 @@ The script completes the long form of every flag (`-FlagName`), including the bu
 
 When positional arguments are allowed (via `WithArgMin`/`WithArgMax`), flags are only completed while the current word starts with a dash, so the shell falls back to its default completion for positional arguments.
 
+### Completion for Actions
+
+Bash completion also works with action-based programs (see [Actions](#actions)). When an action struct (or a globals struct) is used with `WithBashCompletion(flagName)`, the generated script:
+
+- Completes the **action names** plus the reserved `help` action as the first word after the program name (`prog <TAB>` → `add delete list help`).
+- Completes **every flag** — the built-in flags (`-Help`, `-Version`/`-v` when `WithVersion` is set, and the completion flag itself), all flags of **every action**, and the global flags when a globals struct is supplied — whenever the current word starts with a dash (`prog add -<TAB>` → all matching flags across all actions, deduplicated).
+- Falls back to the shell's default completion for positional arguments when `WithArgMin`/`WithArgMax` allows them.
+
+The completion flag is recognized both before and after the action word (`prog -Completion` and `prog run -Completion` both print the script), and combining it with `-Help`/`-h` prints help about how to activate the completion. A field named after the completion flag is rejected in action structs and in the globals struct.
+
 ### Example
 
 ```go
@@ -562,6 +573,38 @@ $ myprog -completion > /etc/bash_completion.d/myprog
 ```
 
 After installation, typing `myprog -<TAB>` completes flag names such as `-DryRun`, `-File`, and `-Help`.
+
+### Actions Example
+
+For an action-based program, pass the action struct to `ParseActions` along with `WithBashCompletion` (see [`examples/actions_completion`](examples/actions_completion/main.go) for the full program):
+
+```go
+type ActionFlags struct {
+    Add    AddFlags    `action:"add,Adds the thing"`
+    Delete DeleteFlags `action:"delete,Deletes the thing"`
+    List   ListFlags   `action:"list,Lists the thing"`
+}
+
+var flags ActionFlags
+action, args, err := clif.ParseActions(&flags,
+    clif.WithProg("sample-prog"),
+    clif.WithVersion("1.0.0"),
+    clif.WithBashCompletion("Completion"))
+if err != nil {
+    if !clif.IsEarlyExit(err) {
+        panic(err)
+    }
+    os.Exit(0) // help/version/completion script already printed
+}
+```
+
+After installing the script with `eval "$(sample-prog -Completion)"`:
+
+```bash
+$ sample-prog <TAB>        # completes: help add delete list
+$ sample-prog d<TAB>       # completes: delete
+$ sample-prog add -<TAB>   # completes: -All -Completion -DryRun -File -Force ...
+```
 
 ## License
 
