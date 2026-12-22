@@ -400,11 +400,20 @@ func (as *actionStruct) printTopLevelHelp(op *options) {
 			fmt.Fprintf(op.Writer, "        %s\n", ai.helpText)
 		}
 	}
+	if op.Version != "" {
+		// The built-in -Version flag is recognized before the action word
+		// when WithVersion is set, so it is listed here alongside the
+		// program-level completion flag.
+		fmt.Fprintf(op.Writer, "\nOptions:\n")
+		fmt.Fprintf(op.Writer, "\t-Version/-v\n\t\tPrints the version, and exits.\n")
+	}
 	if op.BashCompletion != "" {
 		// The Bash completion flag is a program-level flag: it is recognized
 		// before the action word, so it is listed here in the top-level help
 		// and deliberately NOT in the per-action help screens.
-		fmt.Fprintf(op.Writer, "\nOptions:\n")
+		if op.Version == "" {
+			fmt.Fprintf(op.Writer, "\nOptions:\n")
+		}
 		fmt.Fprintf(op.Writer, "\t-%s\n\t\tPrints the Bash completion script for this command, and exits.\n\t\tCombine with -Help (e.g. -Help -%s) for installation instructions.\n", op.BashCompletion, op.BashCompletion)
 	}
 	if op.Help != "" {

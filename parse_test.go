@@ -1364,6 +1364,49 @@ func TestParseUnsupportedEmbeddedLeafType(t *testing.T) {
 	}
 }
 
+// TestHelpShowsVersionFlag verifies that the built-in Version flag appears in
+// the help output when WithVersion is set, and is absent otherwise.
+func TestHelpShowsVersionFlag(t *testing.T) {
+	type Flags struct {
+		Verbose bool `clif:"Verbose output"`
+	}
+
+	t.Run("shown when enabled", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-Help"},
+			clif.WithVersion("1.2.3"), clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "-Version/-v") {
+			t.Errorf("Expected version flag in help output:\n%s", out)
+		}
+		if !strings.Contains(out, "Prints the version, and exits.") {
+			t.Errorf("Expected version flag description in help output:\n%s", out)
+		}
+		// The built-in -Help entry comes first; -Version must not reorder it.
+		helpIdx := strings.Index(out, "-Help/-h")
+		versionIdx := strings.Index(out, "-Version/-v")
+		if helpIdx == -1 || versionIdx == -1 || helpIdx > versionIdx {
+			t.Errorf("Expected -Version listed after -Help:\n%s", out)
+		}
+	})
+
+	t.Run("hidden when not enabled", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-Help"}, clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		if strings.Contains(buf.String(), "-Version") {
+			t.Errorf("Version flag should not appear when WithVersion is not set:\n%s", buf.String())
+		}
+	})
+}
+
 // TestHelpShowsCompletionFlag verifies that the built-in Bash completion flag
 // appears in the help output when WithBashCompletion is set, and is absent
 // otherwise.

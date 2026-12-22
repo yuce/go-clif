@@ -159,7 +159,7 @@ The library provides built-in flags that cannot be overridden or disabled:
 
 > **Note:** A struct field named `Help` will cause an error. A field named `Version` will cause an error when `WithVersion` is used. A field named like the completion flag will cause an error when `WithBashCompletion` is used.
 
-When `WithBashCompletion` is set, the completion flag also appears in the options list of the help output (for plain `Parse`, and for the top-level help of action-based programs), so users can discover it without consulting the README. In action-based programs it is deliberately **not** listed in the per-action help screens, since the completion flag applies to the program as a whole, not to individual actions.
+When `WithBashCompletion` is set, the completion flag also appears in the options list of the help output (for plain `Parse`, and for the top-level help of action-based programs), so users can discover it without consulting the README. In action-based programs it is deliberately **not** listed in the per-action help screens, since the completion flag applies to the program as a whole, not to individual actions. Similarly, when `WithVersion` is set, `-Version/-v` is listed in the help output: in plain `Parse` help (right after `-Help/-h`), and in the `Options:` block of the top-level help of action-based programs — never in per-action help screens, since the built-in `-Version` is not recognized inside action flags.
 
 ### Help Annotation
 
@@ -457,12 +457,14 @@ Actions:
         Runs the thing
 
 Options:
+    -Version/-v
+        Prints the version, and exits.
     -Completion
         Prints the Bash completion script for this command, and exits.
         Combine with -Help (e.g. -Help -Completion) for installation instructions.
 ```
 
-(The `Options:` block is only shown when `WithBashCompletion` is set.)
+(The `Options:` block is only shown when `WithVersion` and/or `WithBashCompletion` is set. `-Version/-v` is listed only when `WithVersion` is set; `-Completion` only when `WithBashCompletion` is set. The built-in `-Help`/`-h` is always available but not listed in this screen, since the `help` action above it serves the same purpose.)
 
 Each action's help screen shows its usage line, option table (with shortcuts), and — when applicable — a "Positional arguments:" block:
 

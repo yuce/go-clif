@@ -1027,4 +1027,62 @@ func TestActionHelpShowsCompletionFlag(t *testing.T) {
 			t.Errorf("Expected per-action help:\n%s", out)
 		}
 	})
+
+	t.Run("top-level help shows version flag when WithVersion is set", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"-Help"},
+			clif.WithVersion("1.2.3"), clif.WithProg("myapp"), clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "-Version/-v") {
+			t.Errorf("Expected version flag in top-level help:\n%s", out)
+		}
+		if !strings.Contains(out, "Options:") {
+			t.Errorf("Expected Options block in top-level help:\n%s", out)
+		}
+	})
+
+	t.Run("top-level help hides version flag when WithVersion is not set", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"-Help"},
+			clif.WithProg("myapp"), clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		out := buf.String()
+		if strings.Contains(out, "-Version") {
+			t.Errorf("Version flag should not appear when WithVersion is not set:\n%s", out)
+		}
+		if strings.Contains(out, "Options:") {
+			t.Errorf("Options block should not appear when neither version nor completion is enabled:\n%s", out)
+		}
+	})
+
+	t.Run("top-level help lists both version and completion flags together", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"-Help"},
+			clif.WithVersion("1.2.3"), clif.WithBashCompletion("completion"),
+			clif.WithProg("myapp"), clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		out := buf.String()
+		versionIdx := strings.Index(out, "-Version/-v")
+		completionIdx := strings.Index(out, "-completion")
+		if versionIdx == -1 || completionIdx == -1 {
+			t.Fatalf("Expected both -Version and -completion in top-level help:\n%s", out)
+		}
+		// Exactly one Options block, listing version first then completion.
+		if strings.Count(out, "Options:") != 1 {
+			t.Errorf("Expected a single Options block:\n%s", out)
+		}
+		if versionIdx > completionIdx {
+			t.Errorf("Expected -Version listed before -completion:\n%s", out)
+		}
+	})
 }
