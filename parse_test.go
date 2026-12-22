@@ -1363,3 +1363,41 @@ func TestParseUnsupportedEmbeddedLeafType(t *testing.T) {
 		t.Errorf("Expected 'unsupported field type' in error, got: %v", err)
 	}
 }
+
+// TestHelpShowsCompletionFlag verifies that the built-in Bash completion flag
+// appears in the help output when WithBashCompletion is set, and is absent
+// otherwise.
+func TestHelpShowsCompletionFlag(t *testing.T) {
+	type Flags struct {
+		Verbose bool `clif:"Verbose output"`
+	}
+
+	t.Run("shown when enabled", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-Help"},
+			clif.WithBashCompletion("completion"), clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "-completion") {
+			t.Errorf("Expected completion flag in help output:\n%s", out)
+		}
+		if !strings.Contains(out, "Bash completion script") {
+			t.Errorf("Expected completion flag description in help output:\n%s", out)
+		}
+	})
+
+	t.Run("hidden when not enabled", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-Help"}, clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		if strings.Contains(buf.String(), "-completion") {
+			t.Errorf("Completion flag should not appear when WithBashCompletion is not set:\n%s", buf.String())
+		}
+	})
+}

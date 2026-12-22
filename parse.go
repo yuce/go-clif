@@ -799,6 +799,9 @@ func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldIn
 	})
 	// Print Help first (built-in), then other fields in alphabetical order by long name
 	fmt.Fprintf(w, "\t-Help/-h\n\t\tPrints the help, and exits.\n")
+	if opts.BashCompletion != "" {
+		fmt.Fprintf(w, "\t-%s\n\t\tPrints the Bash completion script for this command, and exits.\n\t\tCombine with -Help (e.g. -Help -%s) for installation instructions.\n", opts.BashCompletion, opts.BashCompletion)
+	}
 	for _, entry := range entries {
 		info := entry.info
 		// Build flag display with both short and long flags

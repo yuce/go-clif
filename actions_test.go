@@ -967,3 +967,41 @@ func TestActionsBashCompletion(t *testing.T) {
 		}
 	})
 }
+
+// TestActionHelpShowsCompletionFlag verifies that the built-in Bash completion
+// flag appears in both the top-level actions help and the per-action help
+// screens when WithBashCompletion is set.
+func TestActionHelpShowsCompletionFlag(t *testing.T) {
+	type Flags struct {
+		Run struct {
+			Verbose bool `clif:"Verbose output"`
+		} `action:"run,Runs the thing"`
+	}
+
+	t.Run("per-action help", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"run", "-Help"},
+			clif.WithBashCompletion("completion"), clif.WithProg("myapp"), clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "-completion") {
+			t.Errorf("Expected completion flag in per-action help:\n%s", out)
+		}
+	})
+
+	t.Run("top-level help", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, nil,
+			clif.WithBashCompletion("completion"), clif.WithProg("myapp"), clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		if !strings.Contains(buf.String(), "Actions:") {
+			t.Errorf("Expected top-level help:\n%s", buf.String())
+		}
+	})
+}

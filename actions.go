@@ -444,6 +444,9 @@ func printActionHelpScreen(op *options, commandName string, ai *actionInfo) {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].longName < entries[j].longName })
 	fmt.Fprintf(w, "\t-Help/-h\n\t\tPrints the help, and exits.\n")
+	if op.BashCompletion != "" {
+		fmt.Fprintf(w, "\t-%s\n\t\tPrints the Bash completion script for this command, and exits.\n\t\tCombine with -Help (e.g. -Help -%s) for installation instructions.\n", op.BashCompletion, op.BashCompletion)
+	}
 	for _, entry := range entries {
 		info := entry.info
 		var longFlag string

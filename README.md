@@ -159,6 +159,8 @@ The library provides built-in flags that cannot be overridden or disabled:
 
 > **Note:** A struct field named `Help` will cause an error. A field named `Version` will cause an error when `WithVersion` is used. A field named like the completion flag will cause an error when `WithBashCompletion` is used.
 
+When `WithBashCompletion` is set, the completion flag also appears in the options list of the help output (both for plain `Parse` and per-action help screens), so users can discover it without consulting the README.
+
 ### Help Annotation
 
 Fields can include help descriptions using the `clif` tag:
