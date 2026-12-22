@@ -42,11 +42,11 @@ func TestParseEmbeddedStruct(t *testing.T) {
 	}
 }
 
-// TestParseEmbeddedStructLongForm verifies --Flag and --Flag=value forms reach
+// TestParseEmbeddedStructLongForm verifies -Flag and -Flag=value forms reach
 // embedded fields too.
 func TestParseEmbeddedStructLongForm(t *testing.T) {
 	var flags EmbOuterFlags
-	_, err := clif.ParseArgs(&flags, []string{"--Abra=x", "--Cada", "7", "--Bra=y"})
+	_, err := clif.ParseArgs(&flags, []string{"-Abra=x", "-Cada", "7", "-Bra=y"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -240,12 +240,12 @@ func TestParseEmbeddedHelpConflict(t *testing.T) {
 func TestParseEmbeddedHelpOutput(t *testing.T) {
 	var flags EmbOuterFlags
 	buf := &bytes.Buffer{}
-	_, err := clif.ParseArgs(&flags, []string{"--Help"}, clif.WithWriter(buf), clif.WithProg("myapp"))
+	_, err := clif.ParseArgs(&flags, []string{"-Help"}, clif.WithWriter(buf), clif.WithProg("myapp"))
 	if !errors.Is(err, clif.ErrHelp) {
 		t.Fatalf("expected ErrHelp, got %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{"--Abra/-a", "--Cada/-c", "--Bra/-b"} {
+	for _, want := range []string{"-Abra/-a", "-Cada/-c", "-Bra/-b"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("Expected help to contain %q, got:\n%s", want, out)
 		}
@@ -268,7 +268,7 @@ func TestParseEmbeddedUnsupportedMap(t *testing.T) {
 	}
 }
 
-// --- Embedded structs within actions and globals ---
+// -- Embedded structs within actions and globals --
 
 type EmbActInner struct {
 	Input  string
@@ -287,7 +287,7 @@ type EmbActions struct {
 func TestActionsEmbeddedFlags(t *testing.T) {
 	var flags EmbActions
 	action, _, err := clif.ParseActionsWithArgs(&flags, nil,
-		[]string{"run", "-Input", "in.txt", "--Output=out.txt", "-Dry"})
+		[]string{"run", "-Input", "in.txt", "-Output=out.txt", "-Dry"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}

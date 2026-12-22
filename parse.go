@@ -154,58 +154,16 @@ func scanFlags(val reflect.Value, args []string, start int,
 	}
 	for i := start; i < len(args); i++ {
 		arg := args[i]
-		// If -- is encountered, stop here and let the caller handle it
+		// If "--" is encountered, stop here and let the caller handle it.
 		if arg == "--" {
 			return nil, i, requiredFlags, earlyNone, nil
 		}
-		// Handle long flag like --Workspace or --File
-		if after, ok := strings.CutPrefix(arg, "--"); ok {
-			longFlag := after
-			if longFlag == "Help" || longFlag == "help" {
-				return nil, i, requiredFlags, earlyHelp, nil
-			}
-			if checkVersion {
-				if longFlag == "Version" || longFlag == "version" {
-					return nil, i, requiredFlags, earlyVersion, nil
-				}
-			}
-			if idx := strings.IndexRune(longFlag, '='); idx != -1 {
-				flagName := longFlag[:idx]
-				value := longFlag[idx+1:]
-				info, exists := fieldInfoMap[strings.ToLower(flagName)]
-				if !exists {
-					return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag --%s", flagName)
-				}
-				requiredFlags.Remove(info.longName)
-				if err := setFieldFromValue(info.fieldValue(val), value, info); err != nil {
-					return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for --%s: %v", flagName, err)
-				}
-				continue
-			}
-			flagName := longFlag
-			info, exists := fieldInfoMap[strings.ToLower(flagName)]
-			if !exists {
-				return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag -%s", flagName)
-			}
-			requiredFlags.Remove(info.longName)
-			if info.isSlice || info.isBool {
-				if info.isBool {
-					setFieldBool(info.fieldValue(val))
-				}
-				continue
-			}
-			// Need to get value from next argument (for scalar, map)
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s requires a value", flagName)
-			}
-			nextArg := args[i+1]
-			i++ // Skip the next argument since we're using it as value
-			if err := setFieldFromValue(info.fieldValue(val), nextArg, info); err != nil {
-				return nil, i, requiredFlags, earlyNone, fmt.Errorf("invalid value for -%s: %v", flagName, err)
-			}
-			continue
+		// Double-dashed flags are not accepted; only single-dashed flags are.
+		if strings.HasPrefix(arg, "--") {
+			return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag %s", arg)
 		}
-		// Handle short flags starting with single dash
+		// Handle flags starting with a single dash (e.g., -File or -f).
+		// Double-dashed flags are no longer accepted.
 		if strings.HasPrefix(arg, "-") && len(arg) > 1 && arg[1] != '-' {
 			shortPart := arg[1:]
 			// Check if there's an inline value (e.g., -Verbose=true or -w/path)
@@ -774,17 +732,17 @@ func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldIn
 		return entries[i].longName < entries[j].longName
 	})
 	// Print Help first (built-in), then other fields in alphabetical order by long name
-	fmt.Fprintf(w, "\t--Help/-h\n\t\tPrints the help, and exits.\n")
+	fmt.Fprintf(w, "\t-Help/-h\n\t\tPrints the help, and exits.\n")
 	for _, entry := range entries {
 		info := entry.info
 		// Build flag display with both short and long flags
 		var longFlag string
 		if shortcut, ok := shortcuts[info.name]; ok {
 			// Only show shortcut if it exists (unambiguous)
-			longFlag = fmt.Sprintf("\t--%s/-%s", info.longName, shortcut)
+			longFlag = fmt.Sprintf("\t-%s/-%s", info.longName, shortcut)
 		} else {
 			// No valid shortcut due to ambiguity - only show long flag
-			longFlag = fmt.Sprintf("\t--%s", info.longName)
+			longFlag = fmt.Sprintf("\t-%s", info.longName)
 		}
 		if info.isMap {
 			fmt.Fprintf(w, "%s (key=value) (can be repeated)\n", longFlag)

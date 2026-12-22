@@ -337,16 +337,6 @@ func scanForActionWord(args []string, checkVersion bool) (nextIdx int, early ear
 		if arg == "--" {
 			return i, earlyNone, nil
 		}
-		if after, ok := strings.CutPrefix(arg, "--"); ok {
-			longFlag := after
-			if longFlag == "Help" || longFlag == "help" {
-				return i, earlyHelp, nil
-			}
-			if checkVersion && (longFlag == "Version" || longFlag == "version") {
-				return i, earlyVersion, nil
-			}
-			return i, earlyNone, nil
-		}
 		if strings.HasPrefix(arg, "-") && len(arg) > 1 && arg[1] != '-' {
 			shortPart := arg[1:]
 			if idx := strings.IndexRune(shortPart, '='); idx != -1 {
@@ -409,14 +399,14 @@ func printActionHelpScreen(op *options, commandName string, ai *actionInfo) {
 		entries = append(entries, nameEntry{longName: info.longName, info: info})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].longName < entries[j].longName })
-	fmt.Fprintf(w, "\t--Help/-h\n\t\tPrints the help, and exits.\n")
+	fmt.Fprintf(w, "\t-Help/-h\n\t\tPrints the help, and exits.\n")
 	for _, entry := range entries {
 		info := entry.info
 		var longFlag string
 		if shortcut, ok := ai.flagToShortcuts[info.name]; ok {
-			longFlag = fmt.Sprintf("\t--%s/-%s", info.longName, shortcut)
+			longFlag = fmt.Sprintf("\t-%s/-%s", info.longName, shortcut)
 		} else {
-			longFlag = fmt.Sprintf("\t--%s", info.longName)
+			longFlag = fmt.Sprintf("\t-%s", info.longName)
 		}
 		if info.isMap {
 			fmt.Fprintf(w, "%s (key=value) (can be repeated)\n", longFlag)

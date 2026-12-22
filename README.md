@@ -43,10 +43,10 @@ Each **exported** field in the target struct corresponds to a command-line flag.
 
 | Struct Field | Flag Name | Behavior |
 |-------------|-----------|----------|
-| `StringArg string` | `-StringArg value` or `--StringArg value` | String flag requiring a value |
-| `Count int` | `-Count value` or `--Count value` | Integer flag requiring a value |
-| `Ratio float64` | `-Ratio value` or `--Ratio value` | Float flag requiring a value |
-| `Verbose bool` | `-Verbose` or `--Verbose` | Boolean flag (no value required) |
+| `StringArg string` | `-StringArg value` | String flag requiring a value |
+| `Count int` | `-Count value` | Integer flag requiring a value |
+| `Ratio float64` | `-Ratio value` | Float flag requiring a value |
+| `Verbose bool` | `-Verbose` | Boolean flag (no value required) |
 | `Target []string` | `-Target value` (repeatable) | Slice of strings, flag can be repeated |
 | `Timeouts []int` | `-Timeouts value` (repeatable) | Slice of ints, flag can be repeated |
 | `KeyValue map[string]string` | `-KeyValue key=value` (repeatable) | Map of string to string, each occurrence adds a key-value pair |
@@ -97,19 +97,15 @@ Embedded fields participate fully in flag behavior: shortcuts are computed acros
 
 ### Flag Syntax
 
-Flags can be specified in multiple ways:
+Flags can be specified in multiple ways. All flags start with a single dash; double-dashed flags (e.g., `--Workspace`) are not accepted:
 
 ```bash
-# Long form (double dash)
---Workspace /home/sam/ws
---TimeoutSeconds 10
-
-# Short form (single dash, full name)
+# Full flag name
 -Workspace /home/sam/ws
 -TimeoutSeconds 10
 
 # Inline value with equals sign
---Workspace=/home/sam/ws
+-Workspace=/home/sam/ws
 -TimeoutSeconds=10
 
 # Boolean flags can also use inline values
@@ -119,7 +115,7 @@ Flags can be specified in multiple ways:
 # Map flags (key=value format)
 -KeyValue key1=value1
 -KeyValue key2=value2
---KeyValue key3=value3
+-KeyValue key3=value3
 ```
 
 ## Shortcuts
@@ -139,8 +135,8 @@ The library provides built-in flags that cannot be overridden or disabled:
 
 | Flag | Description |
 |------|-------------|
-| `-Help`, `-h`, `--Help`, `--help` | Prints usage information, returns `ErrHelp` |
-| `-Version`, `-v`, `--Version`, `--version` | Prints version string, returns `ErrVersion` (only active if `WithVersion` is set) |
+| `-Help`, `-h` | Prints usage information, returns `ErrHelp` |
+| `-Version`, `-v` | Prints version string, returns `ErrVersion` (only active if `WithVersion` is set) |
 
 > **Note:** A struct field named `Help` will cause an error. A field named `Version` will cause an error when `WithVersion` is used.
 
@@ -186,7 +182,7 @@ The special argument `--` signals the end of flags. When encountered, it is disc
 
 ```bash
 # Everything after -- is positional, even if it looks like a flag
-$ mycommand --Verbose -- -not-a-flag another-arg
+$ mycommand -Verbose -- -not-a-flag another-arg
 
 # remainingArgs = ["-not-a-flag", "another-arg"]
 ```
@@ -253,7 +249,7 @@ func main() {
 
 ```bash
 # With all options
-$ mycommand --File file1.txt --File file2.md --Workspace /home/sam/ws --TimeoutSeconds 10 --Verbose arg1 arg2
+$ mycommand -File file1.txt -File file2.md -Workspace /home/sam/ws -TimeoutSeconds 10 -Verbose arg1 arg2
 
 # Flags populate:
 # flags.File = []string{"file1.txt", "file2.md"}
@@ -266,9 +262,9 @@ $ mycommand --File file1.txt --File file2.md --Workspace /home/sam/ws --TimeoutS
 $ mycommand -w /home/sam/ws -t 10 -V arg1
 
 # Shortcuts used:
-# -w for --Workspace
-# -t for --TimeoutSeconds
-# -V for --Verbose
+# -w for -Workspace
+# -t for -TimeoutSeconds
+# -V for -Verbose
 
 # Help output
 $ mycommand -Help
@@ -374,7 +370,7 @@ An action is mandatory: if no action word is present, the top-level help is prin
 
 ```bash
 # Global flag, then action, then action flags
-$ myapp -Config app.toml run -Input in.txt --Output=out.txt
+$ myapp -Config app.toml run -Input in.txt -Output=out.txt
 
 # Action only
 $ myapp info -Verbose
@@ -444,10 +440,10 @@ Each action's help screen shows its usage line, option table (with shortcuts), a
 myapp run [options] [file...]
 
 Options:
-	--Help/-h
+	-Help/-h
 		Prints the help, and exits.
-	--Input/-i (string)
-	--Output/-o (string)
+	-Input/-i (string)
+	-Output/-o (string)
 
 Positional arguments:
     file...

@@ -20,9 +20,9 @@ func TestCreateBashCompletionBasic(t *testing.T) {
 
 	for _, want := range []string{
 		"compgen -W",
-		"--Help",
-		"--DryRun",
-		"--File",
+		"-Help",
+		"-DryRun",
+		"-File",
 		"complete -F",
 	} {
 		if !strings.Contains(script, want) {
@@ -31,11 +31,11 @@ func TestCreateBashCompletionBasic(t *testing.T) {
 	}
 
 	// Flags should be sorted lexicographically in the completion word list.
-	dryRunIdx := strings.Index(script, "--DryRun")
-	fileIdx := strings.Index(script, "--File")
-	helpIdx := strings.Index(script, "--Help")
+	dryRunIdx := strings.Index(script, "-DryRun")
+	fileIdx := strings.Index(script, "-File")
+	helpIdx := strings.Index(script, "-Help")
 	if !(dryRunIdx < fileIdx && fileIdx < helpIdx) {
-		t.Errorf("Expected flags sorted (--DryRun, --File, --Help), got:\n%s", script)
+		t.Errorf("Expected flags sorted (-DryRun, -File, -Help), got:\n%s", script)
 	}
 }
 
@@ -48,8 +48,8 @@ func TestCreateBashCompletionPointer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
-	if !strings.Contains(script, "--Verbose") {
-		t.Errorf("Expected script to contain --Verbose, got:\n%s", script)
+	if !strings.Contains(script, "-Verbose") {
+		t.Errorf("Expected script to contain -Verbose, got:\n%s", script)
 	}
 }
 
@@ -66,8 +66,8 @@ func TestCreateBashCompletionEmbedded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
-	if !strings.Contains(script, "--Verbose") || !strings.Contains(script, "--File") {
-		t.Errorf("Expected script to contain --Verbose and --File, got:\n%s", script)
+	if !strings.Contains(script, "-Verbose") || !strings.Contains(script, "-File") {
+		t.Errorf("Expected script to contain -Verbose and -File, got:\n%s", script)
 	}
 }
 

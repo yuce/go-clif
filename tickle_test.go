@@ -47,7 +47,7 @@ func TestTickleIntNegative(t *testing.T) {
 	} {
 		t.Run(tc.input, func(t *testing.T) {
 			var flags Flags
-			_, err := clif.ParseArgs(&flags, []string{"--Value=" + tc.input})
+			_, err := clif.ParseArgs(&flags, []string{"-Value=" + tc.input})
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -344,7 +344,7 @@ func TestTickleIntInlineLongForm(t *testing.T) {
 		Value int
 	}
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--Value=0xff"})
+	_, err := clif.ParseArgs(&flags, []string{"-Value=0xff"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestTickleUintErrors(t *testing.T) {
 	}
 	// Negative value rejected for uint (use inline form since -5 looks like a flag)
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--Value=-5"})
+	_, err := clif.ParseArgs(&flags, []string{"-Value=-5"})
 	if err == nil {
 		t.Fatal("expected error for negative uint value")
 	}

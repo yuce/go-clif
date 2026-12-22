@@ -44,7 +44,7 @@ func TestActionsBasic(t *testing.T) {
 
 func TestActionsFlagsAfterAction(t *testing.T) {
 	var flags actActionFlags
-	action, args, err := clif.ParseActionsWithArgs(&flags, nil, []string{"run", "-Input", "in.txt", "--Output=out.txt"})
+	action, args, err := clif.ParseActionsWithArgs(&flags, nil, []string{"run", "-Input", "in.txt", "-Output=out.txt"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestActionsBoolFlagAndShortcut(t *testing.T) {
 func TestActionsPositionalArgs(t *testing.T) {
 	var flags actActionFlags
 	action, args, err := clif.ParseActionsWithArgs(&flags, nil,
-		[]string{"run", "--Input=in.txt", "f1", "f2"},
+		[]string{"run", "-Input=in.txt", "f1", "f2"},
 		clif.WithArgMin(2))
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -107,7 +107,7 @@ func TestActionsNoActionShowsTopLevelHelp(t *testing.T) {
 		{},
 		{"-Help"},
 		{"-h"},
-		{"--help"},
+		{"-help"},
 		{"help"},
 		{"fly"}, // unknown action
 	} {
@@ -185,10 +185,10 @@ func TestActionsPerActionHelpViaFlag(t *testing.T) {
 	want := `myapp run [options]
 
 Options:
-	--Help/-h
+	-Help/-h
 		Prints the help, and exits.
-	--Input/-i (string)
-	--Output/-o (string)
+	-Input/-i (string)
+	-Output/-o (string)
 `
 	assert.StringEqual(want, buf.String())
 }
@@ -208,10 +208,10 @@ func TestActionsPerActionHelpViaHelpAction(t *testing.T) {
 	want := `myapp run [options] [file...]
 
 Options:
-	--Help/-h
+	-Help/-h
 		Prints the help, and exits.
-	--Input/-i (string)
-	--Output/-o (string)
+	-Input/-i (string)
+	-Output/-o (string)
 
 Positional arguments:
     file...
@@ -241,7 +241,7 @@ Actions:
 }
 
 func TestActionsVersionDuringGlobalScan(t *testing.T) {
-	for _, flag := range []string{"-Version", "-v", "--version"} {
+	for _, flag := range []string{"-Version", "-v", "-version"} {
 		var flags actActionFlags
 		buf := &bytes.Buffer{}
 		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{flag},
@@ -351,7 +351,7 @@ func TestActionsDoubleDashBeforeAction(t *testing.T) {
 		t.Errorf("Expected raw tail [-Input not-a-flag], got %v", args)
 	}
 	if flags.Run.Input != "" {
-		t.Errorf("Expected Input to stay empty (no flag parsing after --), got %s", flags.Run.Input)
+		t.Errorf("Expected Input to stay empty (no flag parsing after -), got %s", flags.Run.Input)
 	}
 }
 
@@ -692,15 +692,15 @@ func TestActionsSliceMapBoolHelpRendering(t *testing.T) {
 	want := `myapp build [options]
 
 Options:
-	--Help/-h
+	-Help/-h
 		Prints the help, and exits.
-	--Jobs/-j (int)
-	--Limit/-l (uint)
-	--Ratio/-r (float)
-	--Strict/-s
-	--Tags/-t (string) (can be repeated)
+	-Jobs/-j (int)
+	-Limit/-l (uint)
+	-Ratio/-r (float)
+	-Strict/-s
+	-Tags/-t (string) (can be repeated)
 		build tags
-	--Vars/-v (key=value) (can be repeated)
+	-Vars/-v (key=value) (can be repeated)
 		vars
 `
 	assert.StringEqual(want, buf.String())
@@ -834,11 +834,11 @@ func TestActionsAmbiguousShortcutInActionHelp(t *testing.T) {
 	want := `myapp go [options]
 
 Options:
-	--Help/-h
+	-Help/-h
 		Prints the help, and exits.
-	--Workspace (string)
+	-Workspace (string)
 		ws dir
-	--Write (string)
+	-Write (string)
 `
 	assert.StringEqual(want, buf.String())
 }

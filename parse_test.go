@@ -45,7 +45,7 @@ func TestParseWithPositionalArgs(t *testing.T) {
 	}
 
 	var flags Flags
-	args := []string{"--Workspace", "/home/sam/ws", "-Verbose", "arg1", "arg2"}
+	args := []string{"-Workspace", "/home/sam/ws", "-Verbose", "arg1", "arg2"}
 	remaining, err := clif.ParseArgs(&flags, args, clif.WithArgMin(2))
 
 	if err != nil {
@@ -138,7 +138,7 @@ func TestParseFloatFlag(t *testing.T) {
 	}
 
 	var flags Flags
-	remaining, err := clif.ParseArgs(&flags, []string{"--Ratio", "0.75"})
+	remaining, err := clif.ParseArgs(&flags, []string{"-Ratio", "0.75"})
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -182,7 +182,7 @@ func TestParseAmbiguousShortcuts(t *testing.T) {
 	}
 	var flags Flags
 	// Neither field should get a shortcut because both start with 'w'
-	remaining, err := clif.ParseArgs(&flags, []string{"--Workspace", "/ws", "--Write", "output.txt"})
+	remaining, err := clif.ParseArgs(&flags, []string{"-Workspace", "/ws", "-Write", "output.txt"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -234,10 +234,10 @@ func TestParseHelpLongFlag(t *testing.T) {
 
 	var flags Flags
 
-	_, err := clif.ParseArgs(&flags, []string{"--Help"})
+	_, err := clif.ParseArgs(&flags, []string{"-Help"})
 
 	if err == nil {
-		t.Fatal("Expected ErrHelp when --Help flag is given")
+		t.Fatal("Expected ErrHelp when -Help flag is given")
 	}
 
 	if err != clif.ErrHelp {
@@ -282,7 +282,7 @@ func TestParseHelpWithOtherArgs(t *testing.T) {
 	}
 }
 
-// TestParseHelpShortFlag verifies that -h works as a shortcut for --Help
+// TestParseHelpShortFlag verifies that -h works as a shortcut for -Help
 func TestParseHelpShortFlag(t *testing.T) {
 	type Flags struct {
 		Workspace string `clif:"Specify the workspace directory."`
@@ -317,13 +317,13 @@ func TestAmbiguousShortcutsInHelp(t *testing.T) {
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	_, err := clif.ParseArgs(&flags, []string{"--Help"})
+	_, err := clif.ParseArgs(&flags, []string{"-Help"})
 
 	w.Close()
 	os.Stdout = oldStdout
 
 	if err == nil {
-		t.Fatal("Expected ErrHelp when --Help flag is given")
+		t.Fatal("Expected ErrHelp when -Help flag is given")
 	}
 
 	if err != clif.ErrHelp {
@@ -336,19 +336,19 @@ func TestAmbiguousShortcutsInHelp(t *testing.T) {
 	output := buf.String()
 
 	// Verify that LogPath and LlamaVersion do NOT have shortcuts (both start with 'l')
-	// They should only show --LogPath and --LlamaVersion without any -l/ prefix
-	if strings.Contains(output, "-l/--LogPath") {
+	// They should only show -LogPath and -LlamaVersion without any -l/ prefix
+	if strings.Contains(output, "-l/-LogPath") {
 		t.Error("Expected LogPath to NOT have shortcut -l due to ambiguity with LlamaVersion")
 	}
 
-	if strings.Contains(output, "-l/--LlamaVersion") {
+	if strings.Contains(output, "-l/-LlamaVersion") {
 		t.Error("Expected LlamaVersion to NOT have shortcut -l due to ambiguity with LogPath")
 	}
 
 	// Workspace starts with 'w' which is unique, so it SHOULD have -w shortcut
-	// The format is now long_flag/short_flag: --Workspace/-w
-	if !strings.Contains(output, "--Workspace/-w") {
-		t.Error("Expected Workspace to HAVE shortcut -w since it's unambiguous, format: --Workspace/-w")
+	// The format is now long_flag/short_flag: -Workspace/-w
+	if !strings.Contains(output, "-Workspace/-w") {
+		t.Error("Expected Workspace to HAVE shortcut -w since it's unambiguous, format: -Workspace/-w")
 	}
 }
 
@@ -358,7 +358,7 @@ func TestParseUnknownLongFlag(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--Unknown"})
+	_, err := clif.ParseArgs(&flags, []string{"-Unknown"})
 
 	if err == nil {
 		t.Error("Expected error for unknown long flag")
@@ -375,12 +375,54 @@ func TestParseUnknownLongFlagWithValue(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--Unknown=value"})
+	_, err := clif.ParseArgs(&flags, []string{"-Unknown=value"})
 
 	if err == nil {
 		t.Error("Expected error for unknown long flag with value")
 	}
 
+	if !strings.Contains(err.Error(), "unknown flag") {
+		t.Errorf("Expected 'unknown flag' in error message, got: %v", err)
+	}
+}
+
+// TestParseDoubleDashedFlagRejected verifies that double-dashed flags like
+// --Workspace are no longer accepted: only single-dashed flags (-Workspace)
+// are recognized.
+func TestParseDoubleDashedFlagRejected(t *testing.T) {
+	type Flags struct {
+		Workspace string
+	}
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--Workspace", "/ws"})
+	if err == nil {
+		t.Fatal("Expected error for double-dashed flag --Workspace")
+	}
+	if !strings.Contains(err.Error(), "unknown flag") {
+		t.Errorf("Expected 'unknown flag' in error message, got: %v", err)
+	}
+	// The inline value form is rejected too.
+	var flags2 Flags
+	_, err = clif.ParseArgs(&flags2, []string{"--Workspace=/ws"})
+	if err == nil {
+		t.Fatal("Expected error for double-dashed flag --Workspace=/ws")
+	}
+	if !strings.Contains(err.Error(), "unknown flag") {
+		t.Errorf("Expected 'unknown flag' in error message, got: %v", err)
+	}
+}
+
+// TestParseDoubleDashedHelpRejected verifies that --Help (double dashed) is no
+// longer treated as the built-in help flag; it surfaces as an unknown flag.
+func TestParseDoubleDashedHelpRejected(t *testing.T) {
+	type Flags struct {
+		Workspace string
+	}
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"--Help"})
+	if err == nil {
+		t.Fatal("Expected error for double-dashed flag --Help")
+	}
 	if !strings.Contains(err.Error(), "unknown flag") {
 		t.Errorf("Expected 'unknown flag' in error message, got: %v", err)
 	}
@@ -532,7 +574,7 @@ func TestWithVersion(t *testing.T) {
 	}
 }
 
-// --- Regression tests for bugs in PROBLEMS.md ---
+// -- Regression tests for bugs in PROBLEMS.md --
 
 // TestParseUintScalar verifies that scalar uint fields are parsed correctly (Bug #1).
 func TestParseUintScalar(t *testing.T) {
@@ -553,13 +595,13 @@ func TestParseUintScalar(t *testing.T) {
 	}
 }
 
-// TestParseUintScalarLongForm verifies uint parsing with --Flag=value form (Bug #1).
+// TestParseUintScalarLongForm verifies uint parsing with -Flag=value form (Bug #1).
 func TestParseUintScalarLongForm(t *testing.T) {
 	type Flags struct {
 		Limit uint
 	}
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--Limit=99"})
+	_, err := clif.ParseArgs(&flags, []string{"-Limit=99"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -595,7 +637,7 @@ func TestHelpSliceTypes(t *testing.T) {
 
 	var flags Flags
 	buf := &bytes.Buffer{}
-	_, err := clif.ParseArgs(&flags, []string{"--Help"}, clif.WithWriter(buf))
+	_, err := clif.ParseArgs(&flags, []string{"-Help"}, clif.WithWriter(buf))
 	if !errors.Is(err, clif.ErrHelp) {
 		t.Fatalf("Expected ErrHelp, got: %v", err)
 	}
@@ -606,11 +648,11 @@ func TestHelpSliceTypes(t *testing.T) {
 		flag string
 		typ  string
 	}{
-		{"--Ints", "int"},
-		{"--Uints", "uint"},
-		{"--Floats", "float"},
-		{"--Bools", "bool"},
-		{"--Strs", "string"},
+		{"-Ints", "int"},
+		{"-Uints", "uint"},
+		{"-Floats", "float"},
+		{"-Bools", "bool"},
+		{"-Strs", "string"},
 	}
 
 	for _, c := range checks {
@@ -639,7 +681,7 @@ func TestHelpScalarUintType(t *testing.T) {
 
 	var flags Flags
 	buf := &bytes.Buffer{}
-	_, err := clif.ParseArgs(&flags, []string{"--Help"}, clif.WithWriter(buf))
+	_, err := clif.ParseArgs(&flags, []string{"-Help"}, clif.WithWriter(buf))
 	if !errors.Is(err, clif.ErrHelp) {
 		t.Fatalf("Expected ErrHelp, got: %v", err)
 	}
@@ -650,13 +692,13 @@ func TestHelpScalarUintType(t *testing.T) {
 	}
 }
 
-// TestRequiredFlagInlineLongForm verifies that --Flag=value clears the required flag (Bug #3).
+// TestRequiredFlagInlineLongForm verifies that -Flag=value clears the required flag (Bug #3).
 func TestRequiredFlagInlineLongForm(t *testing.T) {
 	type Flags struct {
 		Req string `clif:"This is a required flag"`
 	}
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--Req=foo"})
+	_, err := clif.ParseArgs(&flags, []string{"-Req=foo"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -665,13 +707,13 @@ func TestRequiredFlagInlineLongForm(t *testing.T) {
 	}
 }
 
-// TestRequiredFlagLowercaseLongForm verifies that --lowercase clears the required flag (Bug #3).
+// TestRequiredFlagLowercaseLongForm verifies that -lowercase clears the required flag (Bug #3).
 func TestRequiredFlagLowercaseLongForm(t *testing.T) {
 	type Flags struct {
 		Req string `clif:"This is a required flag"`
 	}
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--req", "foo"})
+	_, err := clif.ParseArgs(&flags, []string{"-req", "foo"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -680,13 +722,13 @@ func TestRequiredFlagLowercaseLongForm(t *testing.T) {
 	}
 }
 
-// TestRequiredFlagTitleCaseLongForm verifies that --Req (exact case) clears the required flag (Bug #3).
+// TestRequiredFlagTitleCaseLongForm verifies that -Req (exact case) clears the required flag (Bug #3).
 func TestRequiredFlagTitleCaseLongForm(t *testing.T) {
 	type Flags struct {
 		Req string `clif:"This is a required flag"`
 	}
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--Req", "foo"})
+	_, err := clif.ParseArgs(&flags, []string{"-Req", "foo"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -695,7 +737,7 @@ func TestRequiredFlagTitleCaseLongForm(t *testing.T) {
 	}
 }
 
-// --- Map[string]string tests ---
+// -- Map[string]string tests --
 
 func TestParseMapBasic(t *testing.T) {
 	type Flags struct {
@@ -725,7 +767,7 @@ func TestParseMapLongForm(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--KeyValue", "key1=value1"})
+	_, err := clif.ParseArgs(&flags, []string{"-KeyValue", "key1=value1"})
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -743,7 +785,7 @@ func TestParseMapInlineLongForm(t *testing.T) {
 	}
 
 	var flags Flags
-	_, err := clif.ParseArgs(&flags, []string{"--KeyValue=key1=value1"})
+	_, err := clif.ParseArgs(&flags, []string{"-KeyValue=key1=value1"})
 
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -898,7 +940,7 @@ func TestParseMapHelpOutput(t *testing.T) {
 
 	var flags Flags
 	buf := &bytes.Buffer{}
-	_, err := clif.ParseArgs(&flags, []string{"--Help"}, clif.WithWriter(buf))
+	_, err := clif.ParseArgs(&flags, []string{"-Help"}, clif.WithWriter(buf))
 	if !errors.Is(err, clif.ErrHelp) {
 		t.Fatalf("Expected ErrHelp, got: %v", err)
 	}
@@ -922,7 +964,7 @@ func TestParseMapWithOtherFlags(t *testing.T) {
 	var flags Flags
 	remaining, err := clif.ParseArgs(&flags, []string{
 		"-KeyValue", "a=1",
-		"--Workspace", "/ws",
+		"-Workspace", "/ws",
 		"-Verbose",
 		"positional",
 	}, clif.WithArgMin(1))
@@ -968,7 +1010,7 @@ func TestParseMapMultipleKeysSameFlag(t *testing.T) {
 	}
 }
 
-// --- Tests for -- (end of flags) ---
+// -- Tests for - (end of flags) --
 
 func TestParseDoubleDashBasic(t *testing.T) {
 	type Flags struct {
@@ -1065,7 +1107,7 @@ func TestParseDoubleDashWithMixedFlags(t *testing.T) {
 
 	var flags Flags
 	remaining, err := clif.ParseArgs(&flags, []string{
-		"--Workspace", "/ws",
+		"-Workspace", "/ws",
 		"-Verbose",
 		"--",
 		"file1.txt",
@@ -1099,7 +1141,7 @@ func TestParseDoubleDashRespectsArgMax(t *testing.T) {
 	_, err := clif.ParseArgs(&flags, []string{"--", "arg1", "arg2", "arg3"}, clif.WithArgMax(2))
 
 	if err == nil {
-		t.Fatal("Expected error when too many positional args after --")
+		t.Fatal("Expected error when too many positional args after -")
 	}
 
 	if !strings.Contains(err.Error(), "at most 2 arguments are accepted") {
@@ -1116,7 +1158,7 @@ func TestParseDoubleDashRespectsArgMin(t *testing.T) {
 	_, err := clif.ParseArgs(&flags, []string{"--", "arg1"}, clif.WithArgMin(2))
 
 	if err == nil {
-		t.Fatal("Expected error when not enough positional args after --")
+		t.Fatal("Expected error when not enough positional args after -")
 	}
 
 	if !strings.Contains(err.Error(), "at least 2 arguments are required") {
@@ -1130,7 +1172,7 @@ func TestParseDoubleDashNoArgLimitError(t *testing.T) {
 	}
 
 	var flags Flags
-	// Without WithArgMin/WithArgMax, positional args after -- should still error
+	// Without WithArgMin/WithArgMax, positional args after - should still error
 	_, err := clif.ParseArgs(&flags, []string{"--", "arg1"})
 
 	if err == nil {

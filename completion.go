@@ -11,8 +11,8 @@ import (
 
 // CreateBashCompletion creates a Bash completion script for the flags
 // described by the given struct (or pointer to a struct). The script
-// completes the long form of every flag (--FlagName), including the
-// built-in --Help flag.
+// completes the long form of every flag (-FlagName), including the
+// built-in -Help flag.
 //
 // Example:
 //
@@ -24,7 +24,7 @@ import (
 //
 // The returned script can be installed with, for example:
 //
-//	eval "$(myprog --completion)"
+//	eval "$(myprog -completion)"
 //
 // or saved into a file that is sourced by the shell. The program name
 // is derived from os.Args[0].
@@ -50,11 +50,11 @@ func CreateBashCompletion(flags any) (string, error) {
 		return "", fmt.Errorf("field name 'Help' conflicts with built-in -Help flag")
 	}
 
-	// Collect the words to complete, including the built-in --Help flag.
+	// Collect the words to complete, including the built-in -Help flag.
 	words := make([]string, 0, len(fieldInfoMap)+1)
-	words = append(words, "--Help")
+	words = append(words, "-Help")
 	for _, info := range fieldInfoMap {
-		words = append(words, "--"+info.longName)
+		words = append(words, "-"+info.longName)
 	}
 	slices.Sort(words)
 
