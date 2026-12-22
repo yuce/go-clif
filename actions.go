@@ -202,7 +202,7 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 	early := earlyNone
 	if len(args) > 0 {
 		if as.hasGlobal {
-			pos, idx, req, e, err := scanFlags(as.globalVal, args, 0, as.globalMap, as.globalSC, as.globalFS, checkVersion, op.BashCompletion)
+			pos, idx, req, e, err := scanFlags(as.globalVal, args, 0, as.globalMap, as.globalSC, checkVersion, op.BashCompletion)
 			if err != nil {
 				return "", nil, err
 			}
@@ -302,7 +302,7 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 		// following the action word is passed to the action verbatim.
 		actPositional = append(actPositional, rest...)
 	} else {
-		pos, idx, req, e, err := scanFlags(actVal, rest, 0, ai.fieldInfoMap, ai.shortcuts, ai.flagToShortcuts, false, op.BashCompletion)
+		pos, idx, req, e, err := scanFlags(actVal, rest, 0, ai.fieldInfoMap, ai.shortcuts, false, op.BashCompletion)
 		if err != nil {
 			return "", nil, err
 		}

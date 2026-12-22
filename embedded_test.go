@@ -191,9 +191,10 @@ func TestParseDeeplyNestedEmbedded(t *testing.T) {
 }
 
 // TestParseNamedStructFieldNotFlattened verifies that only anonymous (embedded)
-// structs are flattened; a named struct-typed field is left alone. Since named
-// struct fields aren't supported as flags, such a field simply isn't reachable
-// by name.
+// structs are flattened; a named struct-typed field is not a flag at all. Since
+// named struct fields aren't supported as flags, their use is rejected up front
+// by buildFieldInfo with a descriptive error (previously this panicked at
+// runtime when the flag was set).
 func TestParseNamedStructFieldNotFlattened(t *testing.T) {
 	type Inner struct {
 		Abra string
@@ -203,13 +204,22 @@ func TestParseNamedStructFieldNotFlattened(t *testing.T) {
 		Bra  string
 	}
 	var flags Outer
-	// The inner field name must not become a flag.
-	_, err := clif.ParseArgs(&flags, []string{"-Abra", "x"})
-	if err == nil || !strings.Contains(err.Error(), "unknown flag") {
-		t.Errorf("Expected unknown flag error for non-embedded struct field, got %v", err)
+	// A named struct field is unsupported and must be rejected up front,
+	// not silently registered as a panicking flag.
+	_, err := clif.ParseArgs(&flags, []string{"-Bra", "y"})
+	if err == nil || !strings.Contains(err.Error(), "unsupported field type") {
+		t.Errorf("Expected unsupported field type error for named struct field, got %v", err)
 	}
-	// But the outer scalar still parses.
-	var flags2 Outer
+	// A named struct field's inner names must not become flags either.
+	_, err = clif.ParseArgs(&flags, []string{"-Abra", "x"})
+	if err == nil || !strings.Contains(err.Error(), "unsupported field type") {
+		t.Errorf("Expected unsupported field type error, got %v", err)
+	}
+	// The same struct without the unsupported field parses fine.
+	type Outer2 struct {
+		Bra string
+	}
+	var flags2 Outer2
 	_, err = clif.ParseArgs(&flags2, []string{"-Bra", "y"})
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)

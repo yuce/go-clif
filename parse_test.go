@@ -1309,3 +1309,57 @@ func TestParseDoubleDashNoArgLimitError(t *testing.T) {
 		t.Errorf("Expected 'expected no arguments' in error, got: %v", err)
 	}
 }
+func TestParseUnsupportedFieldType(t *testing.T) {
+	type Flags struct {
+		Conf struct{ A string } // named struct field: must be rejected, not panic
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, nil)
+
+	if err == nil {
+		t.Fatal("Expected error for unsupported field type")
+	}
+	if !strings.Contains(err.Error(), "unsupported field type") {
+		t.Errorf("Expected 'unsupported field type' in error, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "Conf") {
+		t.Errorf("Expected field name 'Conf' in error, got: %v", err)
+	}
+}
+
+func TestParseUnsupportedSliceElemType(t *testing.T) {
+	type Flags struct {
+		Items []map[string]string // slice of maps: unsupported element type
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, nil)
+
+	if err == nil {
+		t.Fatal("Expected error for unsupported slice element type")
+	}
+	if !strings.Contains(err.Error(), "unsupported slice element type") {
+		t.Errorf("Expected 'unsupported slice element type' in error, got: %v", err)
+	}
+}
+
+func TestParseUnsupportedEmbeddedLeafType(t *testing.T) {
+	type Inner struct {
+		Nested struct{ X int } // unsupported leaf inside an embedded struct
+	}
+	type Outer struct {
+		Inner
+		Bra string
+	}
+
+	var flags Outer
+	_, err := clif.ParseArgs(&flags, nil)
+
+	if err == nil {
+		t.Fatal("Expected error for unsupported field type in embedded struct")
+	}
+	if !strings.Contains(err.Error(), "unsupported field type") {
+		t.Errorf("Expected 'unsupported field type' in error, got: %v", err)
+	}
+}

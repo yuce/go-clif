@@ -74,7 +74,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	}
 	// Determine shortcuts (only when unambiguous)
 	shortcuts, flagToShortcuts := calculateShortcuts(fieldInfoMap)
-	positional, nextIdx, requiredFlags, early, err := scanFlags(val, args, 0, fieldInfoMap, shortcuts, flagToShortcuts, op.Version != "", op.BashCompletion)
+	positional, nextIdx, requiredFlags, early, err := scanFlags(val, args, 0, fieldInfoMap, shortcuts, op.Version != "", op.BashCompletion)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ const (
 // earlyResult so callers decide how to react.
 func scanFlags(val reflect.Value, args []string, start int,
 	fieldInfoMap map[string]*fieldInfo,
-	shortcuts map[rune]struct{}, flagToShortcuts map[string]string,
+	shortcuts map[rune]struct{},
 	checkVersion bool,
 	bashCompletionFlag string,
 ) (positional []string, nextIdx int, requiredFlags types.Set[string], early earlyResult, err error) {
@@ -367,6 +367,7 @@ const (
 	sliceUint
 	sliceFloat
 	sliceBool
+	sliceUnsupported
 )
 
 type fieldInfo struct {
@@ -427,6 +428,16 @@ func collectFields(typ reflect.Type, val reflect.Value, prefix []int, dst map[st
 			}
 			continue
 		}
+		switch fieldTyp.Type.Kind() {
+		case reflect.Bool, reflect.String,
+			reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+			reflect.Float32, reflect.Float64,
+			reflect.Slice, reflect.Map:
+			// Supported leaf kinds; Slice/Map element and key types are validated below.
+		default:
+			return fmt.Errorf("unsupported field type for field %s: %s (supported types: string, bool, numeric types, slices of those, and map[string]string)", fieldTyp.Name, fieldTyp.Type)
+		}
 		tag := fieldTyp.Tag.Get("clif")
 		isb := fieldTyp.Type.Kind() == reflect.Bool
 		info := &fieldInfo{
@@ -443,6 +454,9 @@ func collectFields(typ reflect.Type, val reflect.Value, prefix []int, dst map[st
 		case reflect.Slice:
 			info.isSlice = true
 			elemKind := fieldTyp.Type.Elem().Kind()
+			if getSliceType(elemKind) == sliceUnsupported {
+				return fmt.Errorf("unsupported slice element type for field %s: %s (supported slice types: []string, []int, []uint, []float, []bool and sized variants)", fieldTyp.Name, fieldTyp.Type)
+			}
 			info.sliceType = getSliceType(elemKind)
 		case reflect.Map:
 			if fieldTyp.Type.Key().Kind() == reflect.String && fieldTyp.Type.Elem().Kind() == reflect.String {
@@ -505,7 +519,7 @@ func getSliceType(kind reflect.Kind) sliceType {
 	case reflect.Bool:
 		return sliceBool
 	default:
-		return sliceString
+		return sliceUnsupported
 	}
 }
 

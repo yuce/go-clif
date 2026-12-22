@@ -71,9 +71,26 @@ Each **exported** field in the target struct corresponds to a command-line flag.
 #### Map Types
 - `map[string]string` — each flag occurrence expects a `key=value` argument. The flag can be repeated to add multiple entries. If the same key is used multiple times, the last value wins.
 
+### Unsupported Field Types
+
+Any other exported field type is not supported and is rejected with a descriptive error (e.g. `unsupported field type for field Conf: struct { A string}`) when parsing, rather than panicking at runtime. This includes *named* (non-embedded) struct-typed fields and slices whose element type is not a supported scalar (e.g. `[]map[string]string`). Keep your flag structs flat (or use embedded structs, which are flattened).
+
+### Integer Value Formats (Tickle)
+
+Integer flags (`int`, `uint` and all sized variants, including slices thereof) accept values in a rich "Tickle" number format:
+
+- **Plain decimal**: `42`, `+3`; signed values are also accepted for signed types: `-17`
+- **Hexadecimal** (unsigned): `0xff`, `0xFF`
+- **Octal** (unsigned): `0o77`
+- **Explicit decimal** (unsigned): `0d42`
+- **Size suffixes** (unsigned): `1kb`, `512mb`, `1gb`, `1tb`, `1pb`, `1eb` (powers of 1024)
+- **Time suffixes** (unsigned): `100ns`, `5us`, `250ms`, `30s`, `1m`, `2h`
+
+Base prefixes and suffixes can be combined (e.g., `0x1Fkb`, `0o7ms`). Negative values are rejected for unsigned types; values out of range are reported as errors.
+
 ### Embedded Structs
 
-An **embedded** (anonymous) struct field is flattened: instead of creating a single flag for the struct itself, a flag is created for each of its exported fields, as if those fields were declared directly in the outer struct. Flattening is applied recursively through any number of embedded levels. Only anonymous struct fields are flattened — a *named* struct-typed field is not turned into flags.
+An **embedded** (anonymous) struct field is flattened: instead of creating a single flag for the struct itself, a flag is created for each of its exported fields, as if those fields were declared directly in the outer struct. Flattening is applied recursively through any number of embedded levels. Only anonymous struct fields are flattened — a *named* struct-typed field is **not** flattened and is not supported as a flag (see [Unsupported Field Types](#unsupported-field-types) below).
 
 ```go
 type InnerFlags struct {
@@ -98,7 +115,7 @@ Embedded fields participate fully in flag behavior: shortcuts are computed acros
 
 ### Flag Syntax
 
-Flags can be specified in multiple ways. All flags start with a single dash; double-dashed flags (e.g., `--Workspace`) are not accepted:
+Flags can be specified in multiple ways. All flags start with a single dash; double-dashed flags (e.g., `--Workspace`) are not accepted. Flag names and shortcuts are matched case-insensitively, so `-Workspace`, `-workspace`, and `-WORKSPACE` are equivalent (likewise `-w` and `-W`):
 
 ```bash
 # Full flag name
@@ -173,7 +190,7 @@ required flag not set: -Output
 
 Arguments that are not consumed as flags are returned as the first return value. The behavior depends on the options:
 
-- If neither `WithArgMin` nor `WithArgMax` is set and positional args exist, it's an error (`"expected no arguments"`).
+- If neither `WithArgMin` nor `WithArgMax` is set and positional args exist, it's an error (`"expected no arguments, see -Help"`).
 - If `WithArgMin(n)` is set, at least `n` positional args are required.
 - If `WithArgMax(n)` is set, at most `n` positional args are accepted.
 - If `ArgMin > ArgMax`, then `ArgMax` is set to `ArgMin` (i.e., exactly that many args are required).
@@ -420,7 +437,7 @@ $ myapp -- run -Input raw
 
 ### Positional Arguments
 
-Positional arguments are those following the action's flags (or the `--` separator). They follow the same rules described in [Positional Arguments](#positional-arguments): if neither `WithArgMin` nor `WithArgMax` is set and positional args exist, it's an error (`"expected no arguments"`); otherwise the min/max limits apply to the action's positional args.
+Positional arguments are those following the action's flags (or the `--` separator). They follow the same rules described in [Positional Arguments](#positional-arguments): if neither `WithArgMin` nor `WithArgMax` is set and positional args exist, it's an error (`"expected no arguments, see -Help"`); otherwise the min/max limits apply to the action's positional args.
 
 ### Help Output
 
