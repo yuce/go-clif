@@ -892,16 +892,31 @@ func TestActionsBashCompletion(t *testing.T) {
 		}
 	})
 
-	t.Run("completion flag after the action word prints the script", func(t *testing.T) {
+	t.Run("completion flag after the action word is rejected", func(t *testing.T) {
 		var flags actActionFlags
 		buf := &bytes.Buffer{}
 		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"run", "-Completion"},
 			clif.WithProg("myapp"), clif.WithWriter(buf), clif.WithBashCompletion("Completion"))
-		if !errors.Is(err, clif.ErrBashCompletionRequested) {
-			t.Fatalf("expected ErrBashCompletionRequested, got: %v", err)
+		if err == nil {
+			t.Fatal("expected an error, got nil")
 		}
-		if !strings.Contains(buf.String(), "_myapp_completions()") {
-			t.Errorf("expected completion script, got: %q", buf.String())
+		if errors.Is(err, clif.ErrBashCompletionRequested) {
+			t.Fatalf("expected rejection, got ErrBashCompletionRequested")
+		}
+		if !strings.Contains(err.Error(), "only accepted before the action") {
+			t.Errorf("expected a descriptive rejection, got: %v", err)
+		}
+		if buf.String() != "" {
+			t.Errorf("expected no output, got: %q", buf.String())
+		}
+	})
+
+	t.Run("completion flag after -- before the action word is verbatim", func(t *testing.T) {
+		var flags actActionFlags
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"--", "run", "-Completion"},
+			clif.WithProg("myapp"), clif.WithWriter(&bytes.Buffer{}), clif.WithBashCompletion("Completion"), clif.WithArgMax(1))
+		if err != nil {
+			t.Fatalf("expected no error for raw tail, got: %v", err)
 		}
 	})
 
@@ -969,14 +984,32 @@ func TestActionsBashCompletion(t *testing.T) {
 }
 
 // TestActionHelpShowsCompletionFlag verifies that the built-in Bash completion
-// flag appears in both the top-level actions help and the per-action help
-// screens when WithBashCompletion is set.
+// flag appears in the top-level actions help when WithBashCompletion is set,
+// and is deliberately absent from the per-action help screens: the completion
+// flag applies to the program as a whole, not to individual actions.
 func TestActionHelpShowsCompletionFlag(t *testing.T) {
 	type Flags struct {
 		Run struct {
 			Verbose bool `clif:"Verbose output"`
 		} `action:"run,Runs the thing"`
 	}
+
+	t.Run("top-level help", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"-Help"},
+			clif.WithBashCompletion("completion"), clif.WithProg("myapp"), clif.WithWriter(buf))
+		if err != clif.ErrHelp {
+			t.Fatalf("Expected ErrHelp, got %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "Actions:") {
+			t.Errorf("Expected top-level help:\n%s", out)
+		}
+		if !strings.Contains(out, "-completion") {
+			t.Errorf("Expected completion flag in top-level help:\n%s", out)
+		}
+	})
 
 	t.Run("per-action help", func(t *testing.T) {
 		var flags Flags
@@ -987,21 +1020,11 @@ func TestActionHelpShowsCompletionFlag(t *testing.T) {
 			t.Fatalf("Expected ErrHelp, got %v", err)
 		}
 		out := buf.String()
-		if !strings.Contains(out, "-completion") {
-			t.Errorf("Expected completion flag in per-action help:\n%s", out)
+		if strings.Contains(out, "-completion") {
+			t.Errorf("Completion flag should not appear in per-action help:\n%s", out)
 		}
-	})
-
-	t.Run("top-level help", func(t *testing.T) {
-		var flags Flags
-		buf := &bytes.Buffer{}
-		_, _, err := clif.ParseActionsWithArgs(&flags, nil, nil,
-			clif.WithBashCompletion("completion"), clif.WithProg("myapp"), clif.WithWriter(buf))
-		if err != clif.ErrHelp {
-			t.Fatalf("Expected ErrHelp, got %v", err)
-		}
-		if !strings.Contains(buf.String(), "Actions:") {
-			t.Errorf("Expected top-level help:\n%s", buf.String())
+		if !strings.Contains(out, "-Help/-h") {
+			t.Errorf("Expected per-action help:\n%s", out)
 		}
 	})
 }

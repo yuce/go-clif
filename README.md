@@ -159,7 +159,7 @@ The library provides built-in flags that cannot be overridden or disabled:
 
 > **Note:** A struct field named `Help` will cause an error. A field named `Version` will cause an error when `WithVersion` is used. A field named like the completion flag will cause an error when `WithBashCompletion` is used.
 
-When `WithBashCompletion` is set, the completion flag also appears in the options list of the help output (both for plain `Parse` and per-action help screens), so users can discover it without consulting the README.
+When `WithBashCompletion` is set, the completion flag also appears in the options list of the help output (for plain `Parse`, and for the top-level help of action-based programs), so users can discover it without consulting the README. In action-based programs it is deliberately **not** listed in the per-action help screens, since the completion flag applies to the program as a whole, not to individual actions.
 
 ### Help Annotation
 
@@ -402,7 +402,7 @@ $ myapp info -Verbose
 
 - `-Help`/`-h` before the action word prints the top-level help (the list of actions) and returns `ErrHelp`.
 - `-Version`/`-v` before the action word (only if `WithVersion` is set) prints the version and returns `ErrVersion`.
-- The Bash completion flag (only if `WithBashCompletion(flagName)` is set) prints the completion script and returns `ErrBashCompletionRequested`, both before and after the action word. See [Completion for Actions](#completion-for-actions).
+- The Bash completion flag (only if `WithBashCompletion(flagName)` is set) prints the completion script and returns `ErrBashCompletionRequested`. It is a **top-level flag only**: use it before the action word (`prog -Completion`); after the action word it is rejected with an error ("only accepted before the action"). See [Completion for Actions](#completion-for-actions).
 - Inside action flags, `-Help`/`-h` prints that action's per-action help. The built-in `-Version` is **not** recognized inside action flags, so `-v` is free to be a shortcut there.
 - The reserved action name `help` behaves like the built-in help flag: `prog help` shows the top-level help, and `prog help <action>` shows that action's help. Everything after the target word is ignored.
 
@@ -455,7 +455,14 @@ Actions:
         Shows info about the thing
     run
         Runs the thing
+
+Options:
+    -Completion
+        Prints the Bash completion script for this command, and exits.
+        Combine with -Help (e.g. -Help -Completion) for installation instructions.
 ```
+
+(The `Options:` block is only shown when `WithBashCompletion` is set.)
 
 Each action's help screen shows its usage line, option table (with shortcuts), and — when applicable — a "Positional arguments:" block:
 
@@ -545,7 +552,7 @@ Bash completion also works with action-based programs (see [Actions](#actions)).
 - Completes **every flag** — the built-in flags (`-Help`, `-Version`/`-v` when `WithVersion` is set, and the completion flag itself), all flags of **every action**, and the global flags when a globals struct is supplied — whenever the current word starts with a dash (`prog add -<TAB>` → all matching flags across all actions, deduplicated).
 - Falls back to the shell's default completion for positional arguments when `WithArgMin`/`WithArgMax` allows them.
 
-The completion flag is recognized both before and after the action word (`prog -Completion` and `prog run -Completion` both print the script), and combining it with `-Help`/`-h` prints help about how to activate the completion. A field named after the completion flag is rejected in action structs and in the globals struct.
+The completion flag is a **top-level flag only**: it is recognized before the action word (`prog -Completion` prints the script), and combining it with `-Help`/`-h` there prints help about how to activate the completion. After the action word it is rejected with an error (`prog run -Completion` fails with "flag -Completion is only accepted before the action"); the generated script still completes the completion flag itself, since it lives before the action word. A field named after the completion flag is rejected in action structs and in the globals struct.
 
 ### Example
 

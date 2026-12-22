@@ -202,7 +202,7 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 	early := earlyNone
 	if len(args) > 0 {
 		if as.hasGlobal {
-			pos, idx, req, e, err := scanFlags(as.globalVal, args, 0, as.globalMap, as.globalSC, checkVersion, op.BashCompletion)
+			pos, idx, req, e, err := scanFlags(as.globalVal, args, 0, as.globalMap, as.globalSC, checkVersion, true, op.BashCompletion)
 			if err != nil {
 				return "", nil, err
 			}
@@ -302,23 +302,13 @@ func (as *actionStruct) parse(args []string, op *options) (string, []string, err
 		// following the action word is passed to the action verbatim.
 		actPositional = append(actPositional, rest...)
 	} else {
-		pos, idx, req, e, err := scanFlags(actVal, rest, 0, ai.fieldInfoMap, ai.shortcuts, false, op.BashCompletion)
+		pos, idx, req, e, err := scanFlags(actVal, rest, 0, ai.fieldInfoMap, ai.shortcuts, false, false, op.BashCompletion)
 		if err != nil {
 			return "", nil, err
 		}
 		switch e {
 		case earlyHelp:
 			as.printActionHelp(ai, op)
-			return ai.name, nil, ErrHelp
-		case earlyBashCompletion:
-			script, err := buildActionsBashCompletionScript(as, *op)
-			if err != nil {
-				return "", nil, err
-			}
-			fmt.Fprint(op.Writer, script)
-			return ai.name, nil, ErrBashCompletionRequested
-		case earlyHelpWithCompletion:
-			printCompletionHelp(op.Writer, os.Args[0], *op)
 			return ai.name, nil, ErrHelp
 		}
 		// earlyVersion cannot happen here: built-in -Version is not recognized
@@ -410,6 +400,13 @@ func (as *actionStruct) printTopLevelHelp(op *options) {
 			fmt.Fprintf(op.Writer, "        %s\n", ai.helpText)
 		}
 	}
+	if op.BashCompletion != "" {
+		// The Bash completion flag is a program-level flag: it is recognized
+		// before the action word, so it is listed here in the top-level help
+		// and deliberately NOT in the per-action help screens.
+		fmt.Fprintf(op.Writer, "\nOptions:\n")
+		fmt.Fprintf(op.Writer, "\t-%s\n\t\tPrints the Bash completion script for this command, and exits.\n\t\tCombine with -Help (e.g. -Help -%s) for installation instructions.\n", op.BashCompletion, op.BashCompletion)
+	}
 	if op.Help != "" {
 		fmt.Fprintf(op.Writer, "\n%s\n", op.Help)
 	}
@@ -444,9 +441,9 @@ func printActionHelpScreen(op *options, commandName string, ai *actionInfo) {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].longName < entries[j].longName })
 	fmt.Fprintf(w, "\t-Help/-h\n\t\tPrints the help, and exits.\n")
-	if op.BashCompletion != "" {
-		fmt.Fprintf(w, "\t-%s\n\t\tPrints the Bash completion script for this command, and exits.\n\t\tCombine with -Help (e.g. -Help -%s) for installation instructions.\n", op.BashCompletion, op.BashCompletion)
-	}
+	// The Bash completion flag is intentionally not listed here: it is a
+	// program-level flag shown in the top-level help (printTopLevelHelp),
+	// not an action-level option.
 	for _, entry := range entries {
 		info := entry.info
 		var longFlag string

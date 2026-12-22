@@ -74,7 +74,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	}
 	// Determine shortcuts (only when unambiguous)
 	shortcuts, flagToShortcuts := calculateShortcuts(fieldInfoMap)
-	positional, nextIdx, requiredFlags, early, err := scanFlags(val, args, 0, fieldInfoMap, shortcuts, op.Version != "", op.BashCompletion)
+	positional, nextIdx, requiredFlags, early, err := scanFlags(val, args, 0, fieldInfoMap, shortcuts, op.Version != "", true, op.BashCompletion)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +171,15 @@ func scanFlags(val reflect.Value, args []string, start int,
 	fieldInfoMap map[string]*fieldInfo,
 	shortcuts map[rune]struct{},
 	checkVersion bool,
+	// bashCompletionFlag names the built-in Bash completion flag (empty when
+	// WithBashCompletion is not set). It is passed even when checkCompletion
+	// is false so that a flag named after it can be rejected with a
+	// descriptive error instead of being reported as an unknown flag.
+	// checkCompletion reports whether the completion flag is recognized
+	// during this scan. In action mode the per-action scan passes false: the
+	// completion flag is top-level only and is rejected after the action
+	// word.
+	checkCompletion bool,
 	bashCompletionFlag string,
 ) (positional []string, nextIdx int, requiredFlags types.Set[string], early earlyResult, err error) {
 	requiredFlags = types.NewSet[string]()
@@ -219,6 +228,9 @@ func scanFlags(val reflect.Value, args []string, start int,
 				}
 			}
 			if bashCompletionFlag != "" && strings.EqualFold(shortPart, bashCompletionFlag) {
+				if !checkCompletion {
+					return nil, i, requiredFlags, earlyNone, fmt.Errorf("flag -%s is only accepted before the action", bashCompletionFlag)
+				}
 				// Check for the built-in Bash completion flag (enabled via
 				// WithBashCompletion). If -Help was also given (before or
 				// after this flag in the same scan), print help about
