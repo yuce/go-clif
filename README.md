@@ -26,6 +26,7 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error)
 
 When `-Help`/`-h` is encountered, the library prints help and returns `ErrHelp`.
 When `-Version`/`-v` is encountered (only if `WithVersion` is set), it prints the version and returns `ErrVersion`.
+When the Bash completion flag is encountered (only if `WithBashCompletion(flagName)` is set), it prints the completion script and returns `ErrBashCompletionRequested`.
 
 Use `IsEarlyExit(err)` to check whether the error represents a normal early exit:
 
@@ -137,8 +138,9 @@ The library provides built-in flags that cannot be overridden or disabled:
 |------|-------------|
 | `-Help`, `-h` | Prints usage information, returns `ErrHelp` |
 | `-Version`, `-v` | Prints version string, returns `ErrVersion` (only active if `WithVersion` is set) |
+| `-{flagName}` | Prints the Bash completion script, returns `ErrBashCompletionRequested` (only active if `WithBashCompletion(flagName)` is set) |
 
-> **Note:** A struct field named `Help` will cause an error. A field named `Version` will cause an error when `WithVersion` is used.
+> **Note:** A struct field named `Help` will cause an error. A field named `Version` will cause an error when `WithVersion` is used. A field named like the completion flag will cause an error when `WithBashCompletion` is used.
 
 ### Help Annotation
 
@@ -199,6 +201,7 @@ The following options are supported:
 | `WithProg(string)` | Program name to display in help (overrides `os.Args[0]`). |
 | `WithHelp(string)` | Extra help text appended to the help output. |
 | `WithVersion(string)` | Enables `-Version`/`-v` flag with the given version string. |
+| `WithBashCompletion(string)` | Enables a `-{flagName}` flag that prints the Bash completion script and returns `ErrBashCompletionRequested`. |
 | `WithWriter(io.Writer)` | Writer for help/version output (defaults to `os.Stdout`). |
 
 ## Usage Examples
@@ -494,6 +497,71 @@ func main() {
     }
 }
 ```
+
+## Bash Completion
+
+The library can generate a Bash completion script from your flags struct:
+
+```go
+func CreateBashCompletion(flags any, opts ...Option) (string, error)
+```
+
+- **`flags`**: The flags struct (or a pointer to it) describing the flags to complete. The same struct you pass to `Parse`/`ParseActions` works as-is.
+- **`opts`**: The same functional options as described in [Options](#options). `WithProg` overrides the program name used in the script (the default is derived from `os.Args[0]`).
+
+**Returns:**
+- The completion script as a string
+- Error if the struct is invalid (e.g., nil, not a struct, or a field conflicting with a built-in flag)
+
+The script completes the long form of every flag (`-FlagName`), including the built-in `-Help` flag. When `WithVersion` is set, the built-in `-Version` flag is completed as well. Embedded structs are flattened just like during parsing, so their flags are completed too.
+
+When positional arguments are allowed (via `WithArgMin`/`WithArgMax`), flags are only completed while the current word starts with a dash, so the shell falls back to its default completion for positional arguments.
+
+### Example
+
+```go
+type Flags struct {
+    File   string `clif:"The file to read"`
+    DryRun bool   `clif:"Do not make any changes"`
+}
+
+script, err := clif.CreateBashCompletion(Flags{}, clif.WithProg("myprog"))
+if err != nil {
+    panic(err)
+}
+fmt.Print(script)
+```
+
+### Installing the Completion
+
+The easiest way is to use the built-in `WithBashCompletion` option, which adds a
+`-{flagName}` flag that prints the script (and returns `ErrBashCompletionRequested`):
+
+```go
+_, err := clif.Parse(&flags,
+    clif.WithBashCompletion("completion"),
+)
+if err != nil {
+    if !clif.IsEarlyExit(err) {
+        panic(err)
+    }
+    os.Exit(0) // help/version/completion already printed
+}
+```
+
+Then, in your shell:
+
+```bash
+$ eval "$(myprog -completion)"
+```
+
+Or save it into a file that your shell sources, e.g.:
+
+```bash
+$ myprog -completion > /etc/bash_completion.d/myprog
+```
+
+After installation, typing `myprog -<TAB>` completes flag names such as `-DryRun`, `-File`, and `-Help`.
 
 ## License
 

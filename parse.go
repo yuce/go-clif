@@ -20,10 +20,14 @@ var (
 	ErrHelp = errors.New("help requested")
 	// ErrVersion is returned when the -Version flag
 	ErrVersion = errors.New("version requested")
+	// ErrBashCompletionRequested is returned when the built-in Bash
+	// completion flag (enabled via WithBashCompletion) is used. The
+	// completion script has been printed by then.
+	ErrBashCompletionRequested = errors.New("bash completion requested")
 )
 
 func IsEarlyExit(err error) bool {
-	return errors.Is(err, ErrHelp) || errors.Is(err, ErrVersion)
+	return errors.Is(err, ErrHelp) || errors.Is(err, ErrVersion) || errors.Is(err, ErrBashCompletionRequested)
 }
 
 // Parse parses command-line arguments into a struct pointer v using generics.
@@ -62,9 +66,15 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 			return nil, fmt.Errorf("field name 'Version' conflicts with built-in -Version flag")
 		}
 	}
+	// Check for conflicts with the built-in Bash completion flag
+	if op.BashCompletion != "" {
+		if _, exists := fieldInfoMap[strings.ToLower(op.BashCompletion)]; exists {
+			return nil, fmt.Errorf("field name '%s' conflicts with built-in -%s flag", fieldInfoMap[strings.ToLower(op.BashCompletion)].longName, op.BashCompletion)
+		}
+	}
 	// Determine shortcuts (only when unambiguous)
 	shortcuts, flagToShortcuts := calculateShortcuts(fieldInfoMap)
-	positional, nextIdx, requiredFlags, early, err := scanFlags(val, args, 0, fieldInfoMap, shortcuts, flagToShortcuts, op.Version != "")
+	positional, nextIdx, requiredFlags, early, err := scanFlags(val, args, 0, fieldInfoMap, shortcuts, flagToShortcuts, op.Version != "", op.BashCompletion)
 	if err != nil {
 		return nil, err
 	}
@@ -75,6 +85,16 @@ func ParseArgs[T any](v *T, args []string, opts ...Option) ([]string, error) {
 	case earlyVersion:
 		fmt.Fprintln(op.Writer, op.Version)
 		return nil, ErrVersion
+	case earlyBashCompletion:
+		script, err := buildBashCompletionScript(v, op)
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprint(op.Writer, script)
+		return nil, ErrBashCompletionRequested
+	case earlyHelpWithCompletion:
+		printCompletionHelp(op.Writer, os.Args[0], op)
+		return nil, ErrHelp
 	}
 	// Everything from the stopping point on is positional. The "--"
 	// separator, if present, is discarded.
@@ -126,6 +146,12 @@ const (
 	earlyNone earlyResult = iota
 	earlyHelp
 	earlyVersion
+	earlyBashCompletion
+	// earlyHelpWithCompletion is requested when the built-in -Help flag
+	// (-Help/-help/-h) is given together with the built-in Bash completion
+	// flag. Instead of the regular help, the caller prints help about how
+	// to activate the Bash completion.
+	earlyHelpWithCompletion
 )
 
 // scanFlags consumes flags from args starting at index start, setting fields
@@ -145,6 +171,7 @@ func scanFlags(val reflect.Value, args []string, start int,
 	fieldInfoMap map[string]*fieldInfo,
 	shortcuts map[rune]struct{}, flagToShortcuts map[string]string,
 	checkVersion bool,
+	bashCompletionFlag string,
 ) (positional []string, nextIdx int, requiredFlags types.Set[string], early earlyResult, err error) {
 	requiredFlags = types.NewSet[string]()
 	for _, info := range fieldInfoMap {
@@ -152,10 +179,18 @@ func scanFlags(val reflect.Value, args []string, start int,
 			requiredFlags.Add(info.longName)
 		}
 	}
+	// sawHelp records whether the built-in -Help flag (-Help/-help/-h) has
+	// been seen yet. When the Bash completion flag also appears later in
+	// the same scan, the caller prints help about activating the Bash
+	// completion instead of the regular help.
+	sawHelp := false
 	for i := start; i < len(args); i++ {
 		arg := args[i]
 		// If "--" is encountered, stop here and let the caller handle it.
 		if arg == "--" {
+			if sawHelp {
+				return nil, i, requiredFlags, earlyHelp, nil
+			}
 			return nil, i, requiredFlags, earlyNone, nil
 		}
 		// Double-dashed flags are not accepted; only single-dashed flags are.
@@ -174,13 +209,24 @@ func scanFlags(val reflect.Value, args []string, start int,
 			}
 			// Check for built-in Help flag first (-Help, -help, or -h)
 			if strings.EqualFold(shortPart, "help") || shortPart == "h" {
-				return nil, i, requiredFlags, earlyHelp, nil
+				sawHelp = true
+				continue
 			}
 			if checkVersion {
 				// Check for built-in Version flag first (-Version, -version, or -v)
 				if strings.EqualFold(shortPart, "version") || shortPart == "v" {
 					return nil, i, requiredFlags, earlyVersion, nil
 				}
+			}
+			if bashCompletionFlag != "" && strings.EqualFold(shortPart, bashCompletionFlag) {
+				// Check for the built-in Bash completion flag (enabled via
+				// WithBashCompletion). If -Help was also given (before or
+				// after this flag in the same scan), print help about
+				// activating the completion instead of the script.
+				if sawHelp || helpRequestedLater(args[i+1:]) {
+					return nil, i, requiredFlags, earlyHelpWithCompletion, nil
+				}
+				return nil, i, requiredFlags, earlyBashCompletion, nil
 			}
 			// First check if it's a shortcut (single letter + optional value)
 			if len(shortPart) == 1 {
@@ -292,7 +338,13 @@ func scanFlags(val reflect.Value, args []string, start int,
 			return nil, i, requiredFlags, earlyNone, fmt.Errorf("unknown flag %s", arg)
 		}
 		// Not a flag: stop here; the caller decides what to do with args[i:].
+		if sawHelp {
+			return positional, i, requiredFlags, earlyHelp, nil
+		}
 		return positional, i, requiredFlags, earlyNone, nil
+	}
+	if sawHelp {
+		return nil, len(args), requiredFlags, earlyHelp, nil
 	}
 	return nil, len(args), requiredFlags, earlyNone, nil
 }
@@ -762,6 +814,48 @@ func printHelp(w io.Writer, commandName string, fieldInfoMap map[string]*fieldIn
 	if opts.Help != "" {
 		fmt.Fprintf(w, "\n%s\n", opts.Help)
 	}
+}
+
+// helpRequestedLater reports whether the built-in -Help flag
+// (-Help/-help/-h) appears among the remaining args. Flag values never
+// start with a dash, so any such token encountered before a "--"
+// separator would be interpreted as the help flag by scanFlags.
+func helpRequestedLater(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		if !strings.HasPrefix(arg, "-") || len(arg) < 2 {
+			continue
+		}
+		shortPart := arg[1:]
+		if idx := strings.IndexRune(shortPart, '='); idx != -1 {
+			shortPart = shortPart[:idx]
+		}
+		if strings.EqualFold(shortPart, "help") || shortPart == "h" {
+			return true
+		}
+	}
+	return false
+}
+
+// printCompletionHelp prints help about how to activate the Bash completion
+// when the built-in -Help flag is given together with the built-in Bash
+// completion flag.
+func printCompletionHelp(w io.Writer, commandName string, opts options) {
+	prog := opts.Prog
+	if prog == "" {
+		prog = commandName
+	}
+	completionFlag := "-" + opts.BashCompletion
+	fmt.Fprintf(w, "Bash completion for %s\n\n", prog)
+	fmt.Fprintf(w, "This program supports Bash completion through the built-in %s flag.\n\n", completionFlag)
+	fmt.Fprintf(w, "Print the completion script and activate it for the current shell:\n\n")
+	fmt.Fprintf(w, "\teval \"$(%s %s)\"\n\n", prog, completionFlag)
+	fmt.Fprintf(w, "Or install it permanently by saving the script somewhere on your\n")
+	fmt.Fprintf(w, "completion path, for example:\n\n")
+	fmt.Fprintf(w, "\t%s %s > /etc/bash_completion.d/%s\n\n", prog, completionFlag, prog)
+	fmt.Fprintf(w, "and sourcing it from your shell (or starting a new shell).\n")
 }
 
 func getTypeString(scalar scalarType, slice sliceType, isSlice bool) string {

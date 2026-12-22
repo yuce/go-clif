@@ -9,13 +9,14 @@ import (
 type Option func(opt *options) error
 
 type options struct {
-	ArgMin  int
-	ArgMax  int
-	ArgName string
-	Prog    string
-	Help    string
-	Version string
-	Writer  io.Writer
+	ArgMin         int
+	ArgMax         int
+	ArgName        string
+	Prog           string
+	Help           string
+	Version        string
+	BashCompletion string
+	Writer         io.Writer
 }
 
 func (o *options) ApplyDefaults() {
@@ -71,6 +72,16 @@ func WithHelp(help string) Option {
 func WithVersion(version string) Option {
 	return func(opt *options) error {
 		opt.Version = version
+		return nil
+	}
+}
+
+// WithBashCompletion enables the built-in Bash completion flag. The flag
+// -flagName prints the Bash completion script (see CreateBashCompletion) to
+// the writer and makes Parse/ParseArgs return ErrBashCompletionRequested.
+func WithBashCompletion(flagName string) Option {
+	return func(opt *options) error {
+		opt.BashCompletion = flagName
 		return nil
 	}
 }

@@ -574,6 +574,132 @@ func TestWithVersion(t *testing.T) {
 	}
 }
 
+func TestWithBashCompletion(t *testing.T) {
+	type Flags struct {
+		File string
+	}
+	t.Run("completion flag prints script and returns ErrBashCompletionRequested", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-completion"},
+			clif.WithWriter(buf),
+			clif.WithProg("myprog"),
+			clif.WithBashCompletion("completion"))
+		if !errors.Is(err, clif.ErrBashCompletionRequested) {
+			t.Fatalf("expected ErrBashCompletionRequested, got: %v", err)
+		}
+		if !clif.IsEarlyExit(err) {
+			t.Error("expected IsEarlyExit to be true")
+		}
+		output := buf.String()
+		if !strings.Contains(output, "bash completion for myprog") {
+			t.Errorf("expected completion script, got: %q", output)
+		}
+		if !strings.Contains(output, "-File") || !strings.Contains(output, "-Help") || !strings.Contains(output, "-completion") {
+			t.Errorf("expected completion script to contain flag words, got: %q", output)
+		}
+	})
+
+	t.Run("completion flag is case-insensitive", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-Completion"},
+			clif.WithWriter(buf),
+			clif.WithBashCompletion("completion"))
+		if !errors.Is(err, clif.ErrBashCompletionRequested) {
+			t.Fatalf("expected ErrBashCompletionRequested, got: %v", err)
+		}
+	})
+
+	t.Run("flag is inert without WithBashCompletion", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-completion"},
+			clif.WithWriter(buf),
+			clif.WithBashCompletion(""))
+		if err == nil {
+			t.Fatal("expected an error for unknown flag, got nil")
+		}
+		if errors.Is(err, clif.ErrBashCompletionRequested) {
+			t.Fatalf("expected unknown flag error, got ErrBashCompletionRequested")
+		}
+	})
+
+	t.Run("help together with completion flag prints activation help", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-Help", "-completion"},
+			clif.WithWriter(buf),
+			clif.WithProg("myprog"),
+			clif.WithBashCompletion("completion"))
+		if !errors.Is(err, clif.ErrHelp) {
+			t.Fatalf("expected ErrHelp, got: %v", err)
+		}
+		if !clif.IsEarlyExit(err) {
+			t.Error("expected IsEarlyExit to be true")
+		}
+		output := buf.String()
+		if !strings.Contains(output, "Bash completion for myprog") {
+			t.Errorf("expected completion activation help, got: %q", output)
+		}
+		if !strings.Contains(output, `eval "$(myprog -completion)"`) {
+			t.Errorf("expected eval activation line, got: %q", output)
+		}
+		// The completion script itself must not be printed.
+		if strings.Contains(output, "_myprog_completions()") {
+			t.Errorf("did not expect the completion script, got: %q", output)
+		}
+	})
+
+	t.Run("completion flag together with help prints activation help (reversed order)", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-completion", "-h"},
+			clif.WithWriter(buf),
+			clif.WithProg("myprog"),
+			clif.WithBashCompletion("completion"))
+		if !errors.Is(err, clif.ErrHelp) {
+			t.Fatalf("expected ErrHelp, got: %v", err)
+		}
+		if !strings.Contains(buf.String(), "Bash completion for myprog") {
+			t.Errorf("expected completion activation help, got: %q", buf.String())
+		}
+	})
+
+	t.Run("help alone still prints regular help", func(t *testing.T) {
+		var flags Flags
+		buf := &bytes.Buffer{}
+		_, err := clif.ParseArgs(&flags, []string{"-h"},
+			clif.WithWriter(buf),
+			clif.WithProg("myprog"),
+			clif.WithBashCompletion("completion"))
+		if !errors.Is(err, clif.ErrHelp) {
+			t.Fatalf("expected ErrHelp, got: %v", err)
+		}
+		output := buf.String()
+		if !strings.Contains(output, "Options:") {
+			t.Errorf("expected regular help, got: %q", output)
+		}
+		if strings.Contains(output, "Bash completion for") {
+			t.Errorf("did not expect completion activation help, got: %q", output)
+		}
+	})
+
+	t.Run("conflicting field name is rejected", func(t *testing.T) {
+		type Conflicting struct {
+			Completion string
+		}
+		var flags Conflicting
+		_, err := clif.ParseArgs(&flags, nil, clif.WithBashCompletion("completion"))
+		if err == nil {
+			t.Fatal("expected conflict error, got nil")
+		}
+		if !strings.Contains(err.Error(), "conflicts") {
+			t.Errorf("expected conflict error, got: %v", err)
+		}
+	})
+}
+
 // -- Regression tests for bugs in PROBLEMS.md --
 
 // TestParseUintScalar verifies that scalar uint fields are parsed correctly (Bug #1).
