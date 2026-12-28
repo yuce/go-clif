@@ -1444,3 +1444,91 @@ func TestHelpShowsCompletionFlag(t *testing.T) {
 		}
 	})
 }
+
+// -- Tests for duplicate flag rejection --
+
+func TestParseDuplicateScalarFlagRejected(t *testing.T) {
+	type Flags struct {
+		File string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-File", "a.txt", "-File", "b.txt"})
+
+	if err == nil || !strings.Contains(err.Error(), "flag -File specified multiple times") {
+		t.Errorf("Expected duplicate flag error, got %v", err)
+	}
+}
+
+func TestParseDuplicateBoolFlagRejected(t *testing.T) {
+	type Flags struct {
+		Verbose bool
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-Verbose", "-Verbose"})
+
+	if err == nil || !strings.Contains(err.Error(), "flag -Verbose specified multiple times") {
+		t.Errorf("Expected duplicate flag error, got %v", err)
+	}
+}
+
+func TestParseDuplicateFlagViaShortcutRejected(t *testing.T) {
+	type Flags struct {
+		File string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-f", "a.txt", "-File", "b.txt"})
+
+	if err == nil || !strings.Contains(err.Error(), "flag -File specified multiple times") {
+		t.Errorf("Expected duplicate flag error, got %v", err)
+	}
+}
+
+func TestParseDuplicateHelpFlagRejected(t *testing.T) {
+	type Flags struct {
+		File string
+	}
+
+	var flags Flags
+	var buf bytes.Buffer
+	_, err := clif.ParseArgs(&flags, []string{"-Help", "-h"}, clif.WithWriter(&buf))
+
+	if err == nil || !strings.Contains(err.Error(), "flag -Help specified multiple times") {
+		t.Errorf("Expected duplicate flag error, got %v", err)
+	}
+}
+
+func TestParseDuplicateSliceFlagAllowed(t *testing.T) {
+	type Flags struct {
+		File []string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-File", "a.txt", "-File", "b.txt", "-f", "c.md"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	if !reflect.DeepEqual(flags.File, []string{"a.txt", "b.txt", "c.md"}) {
+		t.Errorf("Expected [a.txt b.txt c.md], got %v", flags.File)
+	}
+}
+
+func TestParseDuplicateMapFlagAllowed(t *testing.T) {
+	type Flags struct {
+		KV map[string]string
+	}
+
+	var flags Flags
+	_, err := clif.ParseArgs(&flags, []string{"-KV", "x=1", "-KV", "y=2"})
+
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	expected := map[string]string{"x": "1", "y": "2"}
+	if !reflect.DeepEqual(expected, flags.KV) {
+		t.Errorf("Expected %v, got %v", expected, flags.KV)
+	}
+}

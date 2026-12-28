@@ -367,6 +367,9 @@ func scanForActionWord(args []string, checkVersion bool, bashCompletionFlag stri
 				shortPart = shortPart[:idx]
 			}
 			if strings.EqualFold(shortPart, "help") || shortPart == "h" {
+				if sawHelp {
+					return i, earlyNone, fmt.Errorf("flag -Help specified multiple times")
+				}
 				sawHelp = true
 				continue
 			}

@@ -1086,3 +1086,41 @@ func TestActionHelpShowsCompletionFlag(t *testing.T) {
 		}
 	})
 }
+
+// -- Tests for duplicate flag rejection --
+
+func TestActionsDuplicateActionFlagRejected(t *testing.T) {
+	var flags actActionFlags
+	_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"run", "-Input", "a", "-Input", "b"})
+	if err == nil || !strings.Contains(err.Error(), "flag -Input specified multiple times") {
+		t.Errorf("Expected duplicate flag error, got %v", err)
+	}
+}
+
+func TestActionsDuplicateHelpFlagRejected(t *testing.T) {
+	var flags actActionFlags
+	_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"run", "-Help", "-h"})
+	if err == nil || !strings.Contains(err.Error(), "flag -Help specified multiple times") {
+		t.Errorf("Expected duplicate flag error, got %v", err)
+	}
+}
+
+func TestActionsDuplicateGlobalFlagRejected(t *testing.T) {
+	type globals struct {
+		Dir string
+	}
+	var g globals
+	var flags actActionFlags
+	_, _, err := clif.ParseActionsWithArgs(&flags, &g, []string{"-Dir", "x", "-Dir", "y", "run"})
+	if err == nil || !strings.Contains(err.Error(), "flag -Dir specified multiple times") {
+		t.Errorf("Expected duplicate flag error, got %v", err)
+	}
+}
+
+func TestActionsDuplicateHelpBeforeActionRejected(t *testing.T) {
+	var flags actActionFlags
+	_, _, err := clif.ParseActionsWithArgs(&flags, nil, []string{"-h", "-Help", "run"})
+	if err == nil || !strings.Contains(err.Error(), "flag -Help specified multiple times") {
+		t.Errorf("Expected duplicate flag error, got %v", err)
+	}
+}

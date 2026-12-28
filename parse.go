@@ -188,6 +188,20 @@ func scanFlags(val reflect.Value, args []string, start int,
 			requiredFlags.Add(info.longName)
 		}
 	}
+	// seenFlags records the flags already given in this scan. A flag may be
+	// given only once, except slice (and map) fields, which accumulate across
+	// repetitions. Keys are the lower-case field names (for user flags) or
+	// "help" for the built-in help flag.
+	seenFlags := types.NewSet[string]()
+	// markSeen records longName as given, returning an error if it was seen
+	// before.
+	markSeen := func(longName string) error {
+		if seenFlags.Contains(longName) {
+			return fmt.Errorf("flag -%s specified multiple times", longName)
+		}
+		seenFlags.Add(longName)
+		return nil
+	}
 	// sawHelp records whether the built-in -Help flag (-Help/-help/-h) has
 	// been seen yet. When the Bash completion flag also appears later in
 	// the same scan, the caller prints help about activating the Bash
@@ -218,6 +232,9 @@ func scanFlags(val reflect.Value, args []string, start int,
 			}
 			// Check for built-in Help flag first (-Help, -help, or -h)
 			if strings.EqualFold(shortPart, "help") || shortPart == "h" {
+				if err := markSeen("Help"); err != nil {
+					return nil, i, requiredFlags, earlyNone, err
+				}
 				sawHelp = true
 				continue
 			}
@@ -252,6 +269,11 @@ func scanFlags(val reflect.Value, args []string, start int,
 				for _, info := range fieldInfoMap {
 					if info.shortName == shortcutChar {
 						found = true
+						if !info.isSlice && !info.isMap {
+							if err := markSeen(info.longName); err != nil {
+								return nil, i, requiredFlags, earlyNone, err
+							}
+						}
 						requiredFlags.Remove(info.longName)
 						if info.isSlice || info.isMap {
 							value := inlineValue
@@ -302,6 +324,11 @@ func scanFlags(val reflect.Value, args []string, start int,
 			// Check if it's a full field name like -File or -Verbose
 			info, exists := fieldInfoMap[strings.ToLower(shortPart)]
 			if exists {
+				if !info.isSlice && !info.isMap {
+					if err := markSeen(info.longName); err != nil {
+						return nil, i, requiredFlags, earlyNone, err
+					}
+				}
 				requiredFlags.Remove(info.longName)
 				if info.isSlice || info.isMap {
 					// Slice and map fields need a value from next argument
